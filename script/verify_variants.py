@@ -115,12 +115,17 @@ def protocol_tests(engine):
     king_moves = engine.moves("8k/9/9/9/5K3/5R3/9/9/9 b - 1")
     assert "4e4b" in king_moves and "4e4b+" not in king_moves
 
-    # Dropping the pawn gives another piece check. A mate by the pawn itself is illegal.
-    pawn_donor = "8k/8B/5B1S1/9/9/9/9/9/9 b P 1"
-    assert "P*1c" in engine.moves(pawn_donor)
+    # The pawn gives the knight on 1b its check. With a lance on 2a there is no reply.
+    pawn_drop_mate = "7lk/7nN/9/9/9/9/9/9/9 b P 1"
+    assert "P*1c" not in engine.moves(pawn_drop_mate)
+    assert engine.query(f"position sfen {pawn_drop_mate} moves P*1c") == ["info string Illegal Input Move: P*1c"]
+    assert engine.mate(pawn_drop_mate) == ["nomate"]
+    # A knight on 2a can capture the pawn and remove the borrowed movement.
+    pawn_drop_with_reply = "7nk/7nN/9/9/9/9/9/9/9 b P 1"
+    assert "P*1c" in engine.moves(pawn_drop_with_reply)
+    assert engine.query(f"position sfen {pawn_drop_with_reply} moves P*1c", "moves") == ["2a1c"]
+    # A mate delivered directly by the dropped pawn is also illegal.
     assert "P*1b" not in engine.moves("8k/9/5B1S1/9/9/9/9/9/9 b P 1")
-    assert engine.query(f"position sfen {pawn_donor} moves P*1c", "mated") == ["1"]
-    assert engine.mate(pawn_donor) not in (["nomate"], ["timeout"], [])
     # Five-ply problem from Haitaka's Annan dfpn_corpus, with both hands explicit.
     assert len(engine.mate("7nk/6+r2/7Bp/9/9/9/9/9/9 b GNrb3g4s2n4l17p 1")) == 5
     cycle = "8k/9/8R/9/9/9/9/9/9 w -"
@@ -180,27 +185,38 @@ def antouzai_false_pin(sfen, move):
 def check_oracle(engine, rule, binary, count):
     engine.set_rule(rule)
     positions = defaultdict(dict)
+    winning_pawn_drops = defaultdict(set)
     transitions = subprocess.check_output([str(binary), str(count)], text=True)
     for row in transitions.splitlines():
-        sfen, move, child, _status = row.split("\t")
+        sfen, move, child, status = row.split("\t")
         moves = positions[sfen]
         if move != "=":
             moves[move] = child
+        if move.startswith("P*") and status == "Won":
+            winning_pawn_drops[sfen].add(move)
 
     false_pins = []
+    pawn_drop_mates = 0
     for sfen, expected in positions.items():
         legal = engine.moves(sfen)
         extra = legal - expected.keys()
         missing = expected.keys() - legal
+        # Haitaka 87a106b allows pawn-drop mates when another piece gives check.
+        excluded = {
+            move for move in missing & winning_pawn_drops.get(sfen, set())
+            if engine.query(f"position sfen {expected[move]}", "mated") == ["1"]
+        }
+        pawn_drop_mates += len(excluded)
+        missing -= excluded
         assert not missing and all(rule == "antouzai" and antouzai_false_pin(sfen, m) for m in extra), (
             rule, sfen, f"extra {sorted(legal - expected.keys())}",
-            f"missing {sorted(expected.keys() - legal)}",
+            f"missing {sorted(missing)}",
         )
         for move in extra:
             false_pins.append(engine.sfen(f"position sfen {sfen} moves {move}"))
-        for move, child in expected.items():
+        for move in expected.keys() - excluded:
             actual = engine.sfen(f"position sfen {sfen} moves {move}")
-            assert actual == child, (rule, sfen, move, actual, child)
+            assert actual == expected[move], (rule, sfen, move, actual, expected[move])
     if false_pins:
         # Parsing the resulting positions also checks the previous mover's king in Haitaka.
         with NamedTemporaryFile(mode="w") as positions_file:
@@ -209,8 +225,11 @@ def check_oracle(engine, rule, binary, count):
             replay = subprocess.check_output([str(binary), "0", positions_file.name], text=True)
         parsed = {row.split("\t", 1)[0] for row in replay.splitlines() if "\t=\t" in row}
         assert parsed == set(false_pins)
-    extra = f", {len(false_pins)} false-pin captures verified separately" if false_pins else ""
-    print(f"{rule}: {len(positions)} positions, {sum(map(len, positions.values()))} transitions{extra}", flush=True)
+    notes = f", {len(false_pins)} false-pin captures verified separately" if false_pins else ""
+    if pawn_drop_mates:
+        notes += f", {pawn_drop_mates} illegal pawn-drop mates verified separately"
+    matched = sum(map(len, positions.values())) - pawn_drop_mates
+    print(f"{rule}: {len(positions)} positions, {matched} transitions{notes}", flush=True)
 
 
 def main():

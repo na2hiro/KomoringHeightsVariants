@@ -259,7 +259,8 @@ std::optional<Bitboard> LegalAfter(const Board& board, Color us, Move move) {
     return std::nullopt;
   }
   const auto checkers = Checkers<R>(after, ~us);
-  if (is_drop(move) && move_dropped_piece(move) == PAWN && (checkers & to_sq(move)) && !HasLegalMove<R>(after, ~us)) {
+  // A pawn drop can also give check by changing another piece's movement.
+  if (checkers && is_drop(move) && move_dropped_piece(move) == PAWN && !HasLegalMove<R>(after, ~us)) {
     return std::nullopt;
   }
   return checkers;
