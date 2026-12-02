@@ -8,7 +8,7 @@ import statistics
 import subprocess
 import time
 
-from verify_variants import Engine, RULES
+from verify_variants import Engine
 
 
 # Indices in Haitaka 87a106b haitaka/examples/dfpn_corpus.rs, in source order.
@@ -104,14 +104,14 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("fixed_dir", type=Path)
     parser.add_argument("haitaka", type=Path)
-    parser.add_argument("--rule", choices=["standard", *RULES], action="append")
+    parser.add_argument("--rule", choices=WORKLOADS, action="append")
     parser.add_argument("--pairs", type=int, default=PAIRS, help="use 30 for the release comparison")
     args = parser.parse_args()
     if args.pairs < PAIRS:
         parser.error(f"--pairs must be at least {PAIRS}")
     positions = cases(args.haitaka)
     passed = True
-    for rule in args.rule or ("standard", *RULES):
+    for rule in args.rule or WORKLOADS:
         fixed = args.baseline if rule == "standard" else args.fixed_dir / rule / f"KomoringHeights-by-gcc-{rule}"
         timed = []
         for index, limit in zip(WORKLOADS[rule], (NODE_LIMIT, 0)):

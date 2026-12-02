@@ -10,7 +10,7 @@ from tempfile import NamedTemporaryFile
 
 RULES = (
     "annan", "anhoku", "antouzai", "taimen", "haimen", "anki", "tenjiku",
-    "neko", "nekoneko", "yokoneko", "yokonekoneko", "tenkyo",
+    "neko", "nekoneko", "yokoneko", "yokonekoneko", "tenkyo", "tenjiku-mate",
 )
 
 ANNAN_START = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1"
@@ -143,6 +143,8 @@ def protocol_tests(engine):
         assert engine.query(f"position sfen {sfen} moves R*1e", "mated") == ["1"], rule
         assert engine.mate(sfen) not in (["nomate"], ["timeout"], []), rule
 
+    tenjiku_mate_tests(engine)
+
     engine.send("setoption name RuleSet value tenkyo", "go mate 1000")
     result, _ = engine.read_until(lambda line: line.startswith("checkmate"))
     assert result == "checkmate timeout", result
@@ -159,6 +161,49 @@ def protocol_tests(engine):
     result, _ = engine.read_until(lambda line: line.startswith("bestmove"))
     assert result == "bestmove G*1b", result
     print("USI cases passed", flush=True)
+
+
+def tenjiku_mate_tests(engine):
+    engine.set_rule("tenjiku-mate")
+    # The king can capture the checking rook at range, but cannot promote or remain in check.
+    rook_check = "8k/4r4/9/9/9/9/9/4K4/9 b G 1"
+    moves = engine.moves(rook_check)
+    assert {"5h5b", "5h4g", "G*5e"} <= moves
+    assert not {"5h5b+", "5h5f", "G*4e"} & moves
+    assert engine.sfen(f"position sfen {rook_check} moves 5h5b 1a1b") == "9/4K3k/9/9/9/9/9/9/9 b RG 3"
+    assert engine.query(f"position sfen {rook_check} moves 5h5b 1a1b 5b5f") == ["info string Illegal Input Move: 5b5f"]
+
+    # Multiple checkers, promotion, and the borrowing king's orientation.
+    assert {"5h7f", "5h7h"} <= engine.moves("8k/4r4/9/9/7b1/9/9/4K4/9 b - 1")
+    assert "5h8h" in engine.moves("8k/9/9/9/9/9/5+r3/4K4/9 b - 1")
+    assert "5h6f" in engine.moves("8k/9/9/9/9/5n3/9/4K4/9 b - 1")
+    assert "5b6d" in engine.moves("8K/4k4/9/5N3/9/9/9/9/9 w - 1")
+    assert "5h7h" not in engine.moves("8k/4r4/9/9/4P4/9/9/4KG3/9 b - 1")
+
+    # Checking the enemy king can grant it an attack on our own king.
+    exposed_king = "4k4/6R2/9/9/9/9/9/9/4K4 b R 1"
+    moves = engine.moves(exposed_king)
+    assert "3b3c" in moves and not {"3b3a", "3b3a+", "R*3a"} & moves
+    assert engine.query(f"position sfen {exposed_king} moves R*3a") == ["info string Illegal Input Move: R*3a"]
+
+    # An apparent mate has a distant king evasion.
+    position = "position sfen k6r1/6r2/9/9/9/9/9/9/8K w - 1 moves 3b1b"
+    moves, mated = engine.query(position, "moves", "mated")
+    assert "1i3i" in moves.split() and mated == "0"
+
+    pawn_drops = engine.moves("8k/6G2/7K1/9/9/9/9/9/9 b P 1")
+    assert "P*1b" not in pawn_drops and "P*2b" in pawn_drops
+    moves = engine.moves("8k/4P4/6N2/9/9/9/9/9/K8 b PLN 1")
+    assert {"5b5a+", "3c2a+"} <= moves
+    assert not {"5b5a", "3c2a", "P*5c", "P*4a", "L*4a", "N*4a", "N*4b"} & moves
+
+    sfen = "8k/6R2/9/9/4K2G1/9/9/9/9 b B 1"
+    mate = engine.mate(sfen)
+    assert len(mate) == 3, mate
+    assert engine.query(f"position sfen {sfen} moves {' '.join(mate)}", "mated") == ["1"]
+    engine.send(f"position sfen {sfen}", "go")
+    result, _ = engine.read_until(lambda line: line.startswith("bestmove"))
+    assert result == f"bestmove {mate[0]}", result
 
 
 def antouzai_false_pin(sfen, move):

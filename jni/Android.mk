@@ -248,7 +248,7 @@ ifneq ($(RULESET),standard)
 RULESET_SUFFIX = _$(RULESET)
 endif
 ifneq ($(RULESET),all)
-CPPFLAGS += -DKOMORI_FIXED_RULE=$(RULESET)
+CPPFLAGS += -DKOMORI_FIXED_RULE=$(subst -,_,$(RULESET))
 endif
 LOCAL_SRC_FILES += \
 		../source/engine/user-engine/initial_estimation.cpp \

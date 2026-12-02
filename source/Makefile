@@ -173,7 +173,7 @@ ifneq ($(RULESET),standard)
 RULESET_SUFFIX = -$(RULESET)
 endif
 ifneq ($(RULESET),all)
-CPPFLAGS += -DKOMORI_FIXED_RULE=$(RULESET)
+CPPFLAGS += -DKOMORI_FIXED_RULE=$(subst -,_,$(RULESET))
 endif
 endif
 ifeq ($(OS),Windows_NT)

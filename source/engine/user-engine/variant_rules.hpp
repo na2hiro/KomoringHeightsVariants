@@ -20,12 +20,13 @@ enum class Rule {
   taimen = 72,
   haimen = 74,
   anki = 94,
-  tenjiku = 56,
+  tenjiku = 56,  // Kanan keeps the legacy Haitaka ruleset name.
   neko = 130,
   nekoneko = 131,
   yokoneko = 132,
   yokonekoneko = 133,
   tenkyo = 151,
+  tenjiku_mate = 176,
 };
 
 struct RuleInfo {
@@ -40,7 +41,7 @@ inline constexpr std::array kRules{
     RuleInfo{Rule::anki, "anki"},         RuleInfo{Rule::tenjiku, "tenjiku"},
     RuleInfo{Rule::neko, "neko"},         RuleInfo{Rule::nekoneko, "nekoneko"},
     RuleInfo{Rule::yokoneko, "yokoneko"}, RuleInfo{Rule::yokonekoneko, "yokonekoneko"},
-    RuleInfo{Rule::tenkyo, "tenkyo"},
+    RuleInfo{Rule::tenkyo, "tenkyo"},     RuleInfo{Rule::tenjiku_mate, "tenjiku-mate"},
 };
 
 inline constexpr char kAnnanStartpos[] = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1";
@@ -136,6 +137,9 @@ inline Square Offset(Square sq, int df, int dr) {
 }
 
 template <Rule R>
+Bitboard Checkers(const Board& board, Color defender);
+
+template <Rule R>
 unsigned MovementTypes(const Board& board, Color us, Square from) {
   constexpr bool reflects_run =
       R == Rule::neko || R == Rule::nekoneko || R == Rule::yokoneko || R == Rule::yokonekoneko;
@@ -153,6 +157,13 @@ unsigned MovementTypes(const Board& board, Color us, Square from) {
     constexpr bool enemy = R == Rule::taimen || R == Rule::haimen;
     const int forward = us == BLACK ? -1 : 1;
     borrow(Offset(from, 0, behind ? -forward : forward), enemy ? ~us : us);
+  } else if constexpr (R == Rule::tenjiku_mate) {
+    if (from == board.King(us)) {
+      // Only native attacks lend movement, so the kings' effects never depend on each other.
+      for (const auto checker : Checkers<Rule::standard>(board, us)) {
+        borrowed |= 1u << type_of(board.At(checker));
+      }
+    }
   } else if constexpr (R == Rule::antouzai) {
     borrow(Offset(from, -1, 0), us);
     borrow(Offset(from, 1, 0), us);
@@ -186,7 +197,7 @@ unsigned MovementTypes(const Board& board, Color us, Square from) {
     }
     borrowed = 1u << type_of(board.At(along(left + right)));
   }
-  if constexpr (R == Rule::tenjiku) {
+  if constexpr (R == Rule::tenjiku || R == Rule::tenjiku_mate) {
     return native | borrowed;
   }
   return borrowed ? borrowed : native;
@@ -226,6 +237,9 @@ bool DeadSquare(PieceType pt, Color us, Square to) {
   if constexpr (R == Rule::anhoku || R == Rule::taimen) {
     // There is no square in front of the last rank to provide new movement.
     return pt >= PAWN && pt <= KNIGHT && relative_rank(us, rank_of(to)) == RANK_1;
+  } else if constexpr (R == Rule::tenjiku_mate) {
+    const auto rank = relative_rank(us, rank_of(to));
+    return (pt == PAWN || pt == LANCE) ? rank == RANK_1 : pt == KNIGHT && rank <= RANK_2;
   }
   return false;
 }
