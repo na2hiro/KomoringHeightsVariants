@@ -26,7 +26,7 @@ USIプロトコルの検討機能（`go ...`）および詰将棋解答機能（
 
 詳細なエンジンオプションについては [EngineOptions](source/engine/user-engine/docs/EngineOptions.txt) を参照してください。
 
-安南・天竺・Patrol・Lortap などの変則将棋15ルールでも `go` と `go mate` を使用できます。
+安南・天竺・Patrol・Lortap・マドラシ・PWC・ライフル・Andernach などの変則将棋19ルールでも `go` と `go mate` を使用できます。
 ルール名、ビルド方法、USI の設定例は [変則将棋](docs/variants.md) を参照してください。
 
 ## How to Build

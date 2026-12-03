@@ -116,13 +116,21 @@ class NodeFor {
   const FixedSizeStack<Move, kDepthMax>& MovesFromStart() const { return moves_; }
 
   /// `move` 後のハッシュ値
-  Key KeyAfter(Move move) const { return Pos().key_after(move); }
+  Key KeyAfter(Move move) const {
+    if constexpr (variant::kChangesCaptures<R>) {
+      const auto effect = variant::CaptureEffectFor<R>(Pos(), move);
+      if (effect != CaptureEffect::normal) {
+        return Pos().key_after_capture(move, effect);
+      }
+    }
+    return Pos().key_after(move);
+  }
   /// `move` 後の盤面ハッシュ値
   Key BoardKeyAfter(Move move) const {
     if constexpr (R == variant::Rule::standard) {
       return Pos().board_key_after(move);
     } else {
-      return Pos().key_after(move) ^ RuleKey();
+      return KeyAfter(move) ^ RuleKey();
     }
   }
   /// `move` 後の経路ハッシュ値
@@ -130,6 +138,11 @@ class NodeFor {
   /// `move` 後の攻め方の持ち駒
   Hand OrHandAfter(Move move) const {
     if (IsOrNode()) {
+      if constexpr (R == variant::Rule::pwc) {
+        if (variant::CaptureEffectFor<R>(Pos(), move) == CaptureEffect::rebirth) {
+          return OrHand();
+        }
+      }
       return AfterHand(Pos(), move, OrHand());
     } else {
       return OrHand();
@@ -153,7 +166,11 @@ class NodeFor {
   void UndoMove() {
     const auto last_move = moves_.back();
     depth_--;
-    Pos().undo_move(last_move);
+    if constexpr (variant::kChangesCaptures<R>) {
+      Pos().undo_variant_move(last_move);
+    } else {
+      Pos().undo_move(last_move);
+    }
 
     st_info_.Pop();
     visit_history_.Leave(BoardKey(), this->OrHand(), depth_);
@@ -279,7 +296,7 @@ inline std::pair<Move, Hand> CheckMate1Ply(NodeFor<R>& n) {
       return false;
     }
     auto after = board;
-    after.Play(n.Us(), move);
+    after.Play(n.Us(), move, variant::CaptureEffectFor<R>(board, n.Us(), move));
     if (variant::HasLegalMove<R>(after, ~n.Us())) {
       return false;
     }

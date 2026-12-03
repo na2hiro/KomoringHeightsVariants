@@ -561,7 +561,7 @@ void position_cmd(Position& pos, istringstream& is , StateListPtr& states)
 				return;
 			}
 			states->emplace_back();
-			pos.do_move_with_checkers(m, states->back(), checkers);
+			variant_usi::ApplyMove(pos, m, states->back(), checkers);
 			moves.push_back(m);
 		}
 		Threads.main()->game_root_sfen = sfen;

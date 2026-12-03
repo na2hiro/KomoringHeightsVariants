@@ -11,7 +11,7 @@
 
 namespace komori::variant {
 
-// Values follow the rule IDs used by Haitaka Variants and Shogitter.
+// Use corresponding rule IDs where available. The 1000 range is local to KomoringHeights.
 enum class Rule {
   standard = 0,
   annan = 26,
@@ -29,6 +29,10 @@ enum class Rule {
   tenjiku_mate = 176,
   patrol = 112,
   lortap = 113,
+  madrasi = 1000,
+  pwc = 1001,
+  rifle = 1002,
+  andernach = 1003,
 };
 
 struct RuleInfo {
@@ -45,6 +49,8 @@ inline constexpr std::array kRules{
     RuleInfo{Rule::yokoneko, "yokoneko"}, RuleInfo{Rule::yokonekoneko, "yokonekoneko"},
     RuleInfo{Rule::tenkyo, "tenkyo"},     RuleInfo{Rule::tenjiku_mate, "tenjiku-mate"},
     RuleInfo{Rule::patrol, "patrol"},     RuleInfo{Rule::lortap, "lortap"},
+    RuleInfo{Rule::madrasi, "madrasi"},   RuleInfo{Rule::pwc, "pwc"},
+    RuleInfo{Rule::rifle, "rifle"},       RuleInfo{Rule::andernach, "andernach"},
 };
 
 inline constexpr char kAnnanStartpos[] = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1";
@@ -103,27 +109,40 @@ class Board {
   Bitboard Pieces(Color c) const { return pieces_[c]; }
   Bitboard Occupied() const { return pieces_[BLACK] | pieces_[WHITE]; }
 
-  void Play(Color us, Move move) {
+  void Play(Color us, Move move, CaptureEffect effect) {
     const auto to = to_sq(move);
+    const auto mover = static_cast<Piece>(move >> 16);
     if (is_drop(move)) {
       sub_hand(hands_[us], move_dropped_piece(move));
-    } else {
-      const auto from = from_sq(move);
-      if (type_of(board_[from]) == KING) {
-        kings_[us] = to;
-      }
-      board_[from] = NO_PIECE;
-      pieces_[us] ^= from;
-      if (const auto captured = board_[to]; captured != NO_PIECE) {
-        pieces_[~us] ^= to;
+      Place(to, mover);
+      return;
+    }
+    const auto from = from_sq(move);
+    const auto captured = board_[to];
+    pieces_[us] ^= from;
+    if (captured != NO_PIECE) {
+      pieces_[~us] ^= to;
+      if (effect != CaptureEffect::rebirth) {
         add_hand(hands_[us], raw_type_of(captured));
       }
     }
-    board_[to] = static_cast<Piece>(move >> 16);
-    pieces_[us] |= to;
+    const auto placement = capture_placement(effect, mover, captured);
+    Place(from, placement.from);
+    Place(to, placement.to);
   }
 
  private:
+  void Place(Square sq, Piece pc) {
+    board_[sq] = pc;
+    if (pc != NO_PIECE) {
+      const auto color = color_of(pc);
+      pieces_[color] |= sq;
+      if (type_of(pc) == KING) {
+        kings_[color] = sq;
+      }
+    }
+  }
+
   std::array<Piece, SQ_NB> board_{};
   std::array<Bitboard, COLOR_NB> pieces_;
   std::array<Square, COLOR_NB> kings_;
@@ -206,8 +225,24 @@ unsigned MovementTypes(const Board& board, Color us, Square from) {
   return borrowed ? borrowed : native;
 }
 
+inline Bitboard PotentialAttackers(const Board& board, Color us, Square to, const Bitboard& occupied) {
+  return (rookEffect(to, occupied) | bishopEffect(to, occupied) | knightEffect(~us, to)) & board.Pieces(us);
+}
+
 template <Rule R>
 Bitboard Effects(const Board& board, Color us, Square from, const Bitboard& occupied) {
+  if constexpr (R == Rule::madrasi) {
+    const auto pc = board.At(from);
+    const auto enemy = make_piece(~us, type_of(pc));
+    if (type_of(pc) != KING) {
+      for (const auto attacker : PotentialAttackers(board, ~us, from, occupied)) {
+        if (board.At(attacker) == enemy && (effects_from(enemy, attacker, occupied) & from)) {
+          return ZERO;
+        }
+      }
+    }
+    return effects_from(pc, from, occupied);
+  }
   unsigned types = MovementTypes<R>(board, us, from);
   Bitboard effects = ZERO;
   while (types) {
@@ -217,12 +252,11 @@ Bitboard Effects(const Board& board, Color us, Square from, const Bitboard& occu
   return effects;
 }
 
-inline Bitboard PotentialAttackers(const Board& board, Color us, Square to, const Bitboard& occupied) {
-  return (rookEffect(to, occupied) | bishopEffect(to, occupied) | knightEffect(~us, to)) & board.Pieces(us);
-}
-
 template <Rule R>
 inline constexpr bool kRestrictsCapture = R == Rule::patrol || R == Rule::lortap;
+
+template <Rule R>
+inline constexpr bool kChangesCaptures = R == Rule::pwc || R == Rule::rifle || R == Rule::andernach;
 
 template <Rule R>
 bool CanCapture(const Board& board, Color us, Square from, const Bitboard& occupied) {
@@ -271,7 +305,7 @@ bool DeadSquare(PieceType pt, Color us, Square to) {
   if constexpr (R == Rule::anhoku || R == Rule::taimen) {
     // There is no square in front of the last rank to provide new movement.
     return pt >= PAWN && pt <= KNIGHT && relative_rank(us, rank_of(to)) == RANK_1;
-  } else if constexpr (R == Rule::tenjiku_mate || kRestrictsCapture<R>) {
+  } else if constexpr (R == Rule::tenjiku_mate || kRestrictsCapture<R> || kChangesCaptures<R> || R == Rule::madrasi) {
     const auto rank = relative_rank(us, rank_of(to));
     return (pt == PAWN || pt == LANCE) ? rank == RANK_1 : pt == KNIGHT && rank <= RANK_2;
   }
@@ -289,9 +323,54 @@ inline bool HasPawnOnFile(const Board& board, Color us, Square to, Square except
 }
 
 template <Rule R>
-bool CanLand(const Board& board, Color us, PieceType pt, Square from, Square to, bool promote) {
-  if (promote) {
+CaptureEffect CaptureEffectFor(const Board& board, Color us, Move move) {
+  if constexpr (kChangesCaptures<R>) {
+    const auto to = to_sq(move);
+    const auto victim = board.At(to);
+    if (is_drop(move) || victim == NO_PIECE) {
+      return CaptureEffect::normal;
+    }
+    if constexpr (R == Rule::rifle) {
+      return CaptureEffect::rifle;
+    } else if constexpr (R == Rule::pwc) {
+      const auto from = from_sq(move);
+      const auto pt = type_of(victim);
+      if (!DeadSquare<R>(pt, ~us, from) && (pt != PAWN || !HasPawnOnFile(board, ~us, from, to))) {
+        return CaptureEffect::rebirth;
+      }
+    } else if constexpr (R == Rule::andernach) {
+      const auto pt = type_of(static_cast<Piece>(move >> 16));
+      if (pt != KING && (pt != PAWN || !HasPawnOnFile(board, ~us, to, to))) {
+        return CaptureEffect::flip;
+      }
+    }
+  }
+  return CaptureEffect::normal;
+}
+
+template <Rule R>
+CaptureEffect CaptureEffectFor(const Position& pos, Move move) {
+  if constexpr (kChangesCaptures<R>) {
+    if (!is_drop(move) && pos.piece_on(to_sq(move)) != NO_PIECE) {
+      return CaptureEffectFor<R>(Board{pos}, pos.side_to_move(), move);
+    }
+  }
+  return CaptureEffect::normal;
+}
+
+template <Rule R>
+bool CanLand(const Board& board, Color us, Move move, CaptureEffect effect) {
+  const auto from = from_sq(move);
+  const auto to = to_sq(move);
+  const auto pt = type_of(board.At(from));
+  if (is_promote(move)) {
     return PAWN <= pt && pt <= ROOK && canPromote(us, from, to);
+  }
+  if (effect == CaptureEffect::rifle) {
+    return true;
+  }
+  if (effect == CaptureEffect::flip) {
+    return !DeadSquare<R>(pt, ~us, to);
   }
   return !DeadSquare<R>(pt, us, to) && (pt != PAWN || !HasPawnOnFile(board, us, to, from));
 }
@@ -300,9 +379,9 @@ template <Rule R>
 bool HasLegalMove(const Board& board, Color us);
 
 template <Rule R>
-std::optional<Bitboard> LegalAfter(const Board& board, Color us, Move move) {
+std::optional<Bitboard> LegalAfter(const Board& board, Color us, Move move, CaptureEffect effect) {
   auto after = board;
-  after.Play(us, move);
+  after.Play(us, move, effect);
   if (Checkers<R>(after, us)) {
     return std::nullopt;
   }
@@ -322,6 +401,7 @@ std::optional<Bitboard> TryMove(const Position& pos, Move move) {
   }
   const auto us = pos.side_to_move();
   const Board board{pos};
+  auto effect = CaptureEffect::normal;
   if (is_drop(move)) {
     const auto pt = move_dropped_piece(move);
     if (pt < PAWN || pt > GOLD || !hand_count(board.HandOf(us), pt) || board.At(to) != NO_PIECE ||
@@ -331,12 +411,15 @@ std::optional<Bitboard> TryMove(const Position& pos, Move move) {
   } else {
     const auto from = from_sq(move);
     if (!is_ok(from) || !(board.Pieces(us) & from) || (board.Pieces(us) & to) || to == board.King(~us) ||
-        !CanLand<R>(board, us, type_of(board.At(from)), from, to, is_promote(move)) ||
         !(MoveEffects<R>(board, us, from, board.Occupied()) & to)) {
       return std::nullopt;
     }
+    effect = CaptureEffectFor<R>(board, us, move);
+    if (!CanLand<R>(board, us, move, effect)) {
+      return std::nullopt;
+    }
   }
-  return LegalAfter<R>(board, us, move);
+  return LegalAfter<R>(board, us, move, effect);
 }
 
 // Callback returns true to terminate enumeration early.
@@ -345,18 +428,21 @@ bool Generate(const Board& board, Color us, const F& visit) {
   const auto occupied = board.Occupied();
   const auto targets = ~(board.Pieces(us) | Bitboard(board.King(~us)));
   const auto accept = [&](Move move) {
-    const auto checkers = LegalAfter<R>(board, us, move);
+    const auto effect = CaptureEffectFor<R>(board, us, move);
+    if (!is_drop(move) && !CanLand<R>(board, us, move, effect)) {
+      return false;
+    }
+    const auto checkers = LegalAfter<R>(board, us, move, effect);
     return checkers && visit(move, *checkers);
   };
 
   for (const auto from : board.Pieces(us)) {
     const auto pc = board.At(from);
-    const auto pt = type_of(pc);
     for (const auto to : MoveEffects<R>(board, us, from, occupied) & targets) {
-      if (CanLand<R>(board, us, pt, from, to, false) && accept(make_move(from, to, pc))) {
+      if (accept(make_move(from, to, pc))) {
         return true;
       }
-      if (CanLand<R>(board, us, pt, from, to, true) && accept(make_move_promote(from, to, pc))) {
+      if (accept(make_move_promote(from, to, pc))) {
         return true;
       }
     }
@@ -387,8 +473,9 @@ void DoMove(Position& pos, Move move, StateInfo& state) {
   } else {
     const auto us = pos.side_to_move();
     Board after{pos};
-    after.Play(us, move);
-    pos.do_move_with_checkers(move, state, Checkers<R>(after, ~us));
+    const auto effect = CaptureEffectFor<R>(after, us, move);
+    after.Play(us, move, effect);
+    pos.do_move_with_checkers(move, state, Checkers<R>(after, ~us), effect);
   }
 }
 
@@ -402,7 +489,7 @@ bool VerifyMate(const Position& pos, bool root_is_attacker, const std::vector<Mo
                      [&](Move legal, Bitboard checkers) { return legal == move && (us != attacker || checkers); })) {
       return false;
     }
-    board.Play(us, move);
+    board.Play(us, move, CaptureEffectFor<R>(board, us, move));
     us = ~us;
   }
   return us != attacker && Checkers<R>(board, us) && !HasLegalMove<R>(board, us);

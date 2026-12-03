@@ -13,13 +13,14 @@ MOVEMENT_RULES = (
     "neko", "nekoneko", "yokoneko", "yokonekoneko", "tenkyo", "tenjiku-mate",
 )
 CAPTURE_RULES = ("patrol", "lortap")
-RULES = (*MOVEMENT_RULES, *CAPTURE_RULES)
+RULES = (*MOVEMENT_RULES, *CAPTURE_RULES, "madrasi", "pwc", "rifle", "andernach")
 
 ANNAN_START = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1"
 STANDARD_START = "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1"
 MATE = "8k/9/9/6B2/9/9/9/9/9 b G 1"
 LORTAP_MATE = "7gk/9/7P1/9/9/9/9/9/9 b G 1"
 LORTAP_MATING_MOVES = {"G*1b", "2c2b+"}
+CAPTURE_MATE = "7lk/7l1/9/8p/8R/9/9/9/9 b - 1"
 NO_MATE = "8k/9/9/9/9/9/9/9/K8 b - 1"
 
 
@@ -98,6 +99,11 @@ def protocol_tests(engine):
         if rule == "lortap":
             move, = engine.mate(LORTAP_MATE)
             assert move in LORTAP_MATING_MOVES, move
+        elif rule in ("pwc", "rifle"):
+            assert engine.mate(CAPTURE_MATE) == ["1e1d"], rule
+            engine.send(f"position sfen {CAPTURE_MATE}", "go")
+            result, _ = engine.read_until(lambda line: line.startswith("bestmove"))
+            assert result == "bestmove 1e1d", (rule, result)
         else:
             assert engine.mate(MATE) == ["G*1b"], rule
         assert engine.mate(NO_MATE) == ["nomate"], rule
@@ -153,6 +159,8 @@ def protocol_tests(engine):
 
     tenjiku_mate_tests(engine)
     capture_rule_tests(engine)
+    madrasi_tests(engine)
+    capture_effect_tests(engine)
 
     engine.send("setoption name RuleSet value tenkyo", "go mate 1000")
     result, _ = engine.read_until(lambda line: line.startswith("checkmate"))
@@ -264,6 +272,65 @@ def capture_rule_tests(engine):
     # Blocking a line of support with a pawn drop can also deliver an illegal pawn-drop mate.
     sfen = "7gk/8R/9/6B2/9/9/9/9/9 b P 1"
     assert "P*2c" not in engine.moves(sfen)
+
+
+def madrasi_tests(engine):
+    engine.set_rule("madrasi")
+    frozen = "8k/9/4r4/9/9/9/4R4/9/K8 b G 1"
+    assert not any(move.startswith("5g") for move in engine.moves(frozen))
+    assert engine.query(f"position sfen {frozen} moves 5g4g") == ["info string Illegal Input Move: 5g4g"]
+    assert "5g5f" in engine.query(f"position sfen {frozen} moves G*5e 1a1b", "moves")[0].split()
+    assert "5g5c" in engine.moves(frozen.replace("4r4", "4+r4"))
+
+    # A drop away from the checking line can paralyze the checker.
+    checked = "8k/9/4r4/9/9/9/9/9/4K4 b RG 1"
+    moves = engine.moves(checked)
+    assert "R*1c" in moves and "G*1c" not in moves
+
+
+def capture_effect_tests(engine):
+    def assert_transition(before, move, after):
+        position = f"position sfen {before} moves {move}"
+        assert move in engine.moves(before), (before, move)
+        assert engine.sfen(position) == after, (before, move, after)
+        assert engine.query(position, "key", "moves") == engine.query(f"position sfen {after}", "key", "moves")
+
+    engine.set_rule("pwc")
+    # Rebirth preserves the captured piece's owner and promotion.
+    assert_transition("8k/9/9/4+p4/4R4/9/9/9/K8 b - 1", "5e5d", "8k/9/9/4R4/4+p4/9/9/9/K8 w - 2")
+    # Rebirth falls back to hand if it would cause nifu or strand the captured piece.
+    assert_transition("8k/9/5p3/4pR3/9/9/9/9/K8 b - 1", "4d5d", "8k/9/5p3/4R4/9/9/9/9/K8 w P 2")
+    assert_transition("8k/9/9/9/9/9/4n4/9/K3R4 b - 1", "5i5g", "8k/9/9/9/9/9/4R4/9/K8 w N 2")
+    assert_transition(CAPTURE_MATE, "1e1d", "7lk/7l1/9/8R/8p/9/9/9/9 w - 2")
+    cycle = "8k/9/9/4R4/4r4/9/9/9/K8 b -"
+    assert engine.sfen(f"position sfen {cycle} 1 moves 5d5e 5d5e") == f"{cycle} 3"
+    # The defending king captures the gold, which reappears on the king's former square.
+    pwc_three_ply = "7pk/8s/6R2/5S3/5L3/9/9/9/9 b G 1"
+    mate = engine.mate(pwc_three_ply)
+    assert len(mate) == 3, mate
+    assert engine.query(f"position sfen {pwc_three_ply} moves {' '.join(mate)}", "mated") == ["1"]
+
+    engine.set_rule("rifle")
+    corner_capture = "4g3k/4P4/9/9/9/9/9/9/K8 b - 1"
+    assert_transition(corner_capture, "5b5a", "8k/4P4/9/9/9/9/9/9/K8 w G 2")
+    assert_transition(corner_capture, "5b5a+", "8k/4+P4/9/9/9/9/9/9/K8 w G 2")
+    assert_transition("8k/9/9/4p4/4K4/9/9/9/9 b - 1", "5e5d", "8k/9/9/9/4K4/9/9/9/9 w P 2")
+    assert "5e5d" not in engine.moves("4r3k/9/9/4p4/4K4/9/9/9/9 b - 1")
+    assert_transition(CAPTURE_MATE, "1e1d", "7lk/7l1/9/9/8R/9/9/9/9 w P 2")
+
+    engine.set_rule("andernach")
+    assert_transition(corner_capture, "5b5a", "4p3k/9/9/9/9/9/9/9/K8 w G 2")
+    assert_transition(corner_capture, "5b5a+", "4+p3k/9/9/9/9/9/9/9/K8 w G 2")
+    assert_transition("8k/9/9/4p4/4K4/9/9/9/9 b - 1", "5e5d", "8k/9/9/4K4/9/9/9/9/9 w P 2")
+    assert_transition("8k/9/4p4/4g4/4P4/9/9/9/K8 b - 1", "5e5d", "8k/9/4p4/4P4/9/9/9/9/K8 w G 2")
+    assert "5b5a" not in engine.moves(corner_capture.replace("/9/9/K8", "/4p4/9/K8"))
+    # The flipped rook would give check to the capturing side's king.
+    assert "5e5d" not in engine.moves("8k/9/9/4p4/4R4/9/9/9/4K4 b - 1")
+    # A defending bishop that takes the checking gold flips and guards the final drop.
+    andernach_three_ply = "7pk/5N3/6G2/9/4B3b/9/9/9/9 b G 1"
+    mate = engine.mate(andernach_three_ply)
+    assert len(mate) == 3, mate
+    assert engine.query(f"position sfen {andernach_three_ply} moves {' '.join(mate)}", "mated") == ["1"]
 
 
 def antouzai_false_pin(sfen, move):

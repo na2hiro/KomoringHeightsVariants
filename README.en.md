@@ -21,7 +21,7 @@ For available engine options, please see [EngineOptions](source/engine/user-engi
 
 ## How to Build
 
-See [variant shogi](docs/variants.md) for the 15 variant rules, including Patrol and Lortap, along with build options and a USI example.
+See [variant shogi](docs/variants.md) for the 19 variant rules, build options, and a USI example.
 
 To build a binary from the source, use the following commands:
 
