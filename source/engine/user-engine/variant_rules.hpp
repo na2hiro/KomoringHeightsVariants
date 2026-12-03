@@ -27,6 +27,8 @@ enum class Rule {
   yokonekoneko = 133,
   tenkyo = 151,
   tenjiku_mate = 176,
+  patrol = 112,
+  lortap = 113,
 };
 
 struct RuleInfo {
@@ -42,6 +44,7 @@ inline constexpr std::array kRules{
     RuleInfo{Rule::neko, "neko"},         RuleInfo{Rule::nekoneko, "nekoneko"},
     RuleInfo{Rule::yokoneko, "yokoneko"}, RuleInfo{Rule::yokonekoneko, "yokonekoneko"},
     RuleInfo{Rule::tenkyo, "tenkyo"},     RuleInfo{Rule::tenjiku_mate, "tenjiku-mate"},
+    RuleInfo{Rule::patrol, "patrol"},     RuleInfo{Rule::lortap, "lortap"},
 };
 
 inline constexpr char kAnnanStartpos[] = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1";
@@ -214,6 +217,39 @@ Bitboard Effects(const Board& board, Color us, Square from, const Bitboard& occu
   return effects;
 }
 
+inline Bitboard PotentialAttackers(const Board& board, Color us, Square to, const Bitboard& occupied) {
+  return (rookEffect(to, occupied) | bishopEffect(to, occupied) | knightEffect(~us, to)) & board.Pieces(us);
+}
+
+template <Rule R>
+inline constexpr bool kRestrictsCapture = R == Rule::patrol || R == Rule::lortap;
+
+template <Rule R>
+bool CanCapture(const Board& board, Color us, Square from, const Bitboard& occupied) {
+  if constexpr (kRestrictsCapture<R>) {
+    // Support is ordinary geometric reach on the current board, even from a piece that cannot capture.
+    for (const auto supporter : PotentialAttackers(board, us, from, occupied)) {
+      if (effects_from(board.At(supporter), supporter, occupied) & from) {
+        return R == Rule::patrol;
+      }
+    }
+    return R == Rule::lortap;
+  }
+  return true;
+}
+
+template <Rule R>
+Bitboard MoveEffects(const Board& board, Color us, Square from, const Bitboard& occupied) {
+  auto effects = Effects<R>(board, us, from, occupied);
+  if constexpr (kRestrictsCapture<R>) {
+    const auto captures = effects & board.Pieces(~us);
+    if (captures && !CanCapture<R>(board, us, from, occupied)) {
+      effects ^= captures;
+    }
+  }
+  return effects;
+}
+
 template <Rule R>
 Bitboard Checkers(const Board& board, Color defender) {
   const auto king = board.King(defender);
@@ -221,11 +257,9 @@ Bitboard Checkers(const Board& board, Color defender) {
     return ZERO;
   }
   const auto occupied = board.Occupied();
-  const auto candidates = (rookEffect(king, occupied) | bishopEffect(king, occupied) | knightEffect(defender, king)) &
-                          board.Pieces(~defender);
   Bitboard checkers = ZERO;
-  for (const auto from : candidates) {
-    if (Effects<R>(board, ~defender, from, occupied) & king) {
+  for (const auto from : PotentialAttackers(board, ~defender, king, occupied)) {
+    if ((Effects<R>(board, ~defender, from, occupied) & king) && CanCapture<R>(board, ~defender, from, occupied)) {
       checkers |= from;
     }
   }
@@ -237,7 +271,7 @@ bool DeadSquare(PieceType pt, Color us, Square to) {
   if constexpr (R == Rule::anhoku || R == Rule::taimen) {
     // There is no square in front of the last rank to provide new movement.
     return pt >= PAWN && pt <= KNIGHT && relative_rank(us, rank_of(to)) == RANK_1;
-  } else if constexpr (R == Rule::tenjiku_mate) {
+  } else if constexpr (R == Rule::tenjiku_mate || kRestrictsCapture<R>) {
     const auto rank = relative_rank(us, rank_of(to));
     return (pt == PAWN || pt == LANCE) ? rank == RANK_1 : pt == KNIGHT && rank <= RANK_2;
   }
@@ -273,7 +307,7 @@ std::optional<Bitboard> LegalAfter(const Board& board, Color us, Move move) {
     return std::nullopt;
   }
   const auto checkers = Checkers<R>(after, ~us);
-  // A pawn drop can also give check by changing another piece's movement.
+  // A pawn drop can also give check by changing another piece's movement or ability to capture.
   if (checkers && is_drop(move) && move_dropped_piece(move) == PAWN && !HasLegalMove<R>(after, ~us)) {
     return std::nullopt;
   }
@@ -298,7 +332,7 @@ std::optional<Bitboard> TryMove(const Position& pos, Move move) {
     const auto from = from_sq(move);
     if (!is_ok(from) || !(board.Pieces(us) & from) || (board.Pieces(us) & to) || to == board.King(~us) ||
         !CanLand<R>(board, us, type_of(board.At(from)), from, to, is_promote(move)) ||
-        !(Effects<R>(board, us, from, board.Occupied()) & to)) {
+        !(MoveEffects<R>(board, us, from, board.Occupied()) & to)) {
       return std::nullopt;
     }
   }
@@ -318,7 +352,7 @@ bool Generate(const Board& board, Color us, const F& visit) {
   for (const auto from : board.Pieces(us)) {
     const auto pc = board.At(from);
     const auto pt = type_of(pc);
-    for (const auto to : Effects<R>(board, us, from, occupied) & targets) {
+    for (const auto to : MoveEffects<R>(board, us, from, occupied) & targets) {
       if (CanLand<R>(board, us, pt, from, to, false) && accept(make_move(from, to, pc))) {
         return true;
       }

@@ -672,5 +672,7 @@ template class KomoringHeightsFor<variant::Rule::yokoneko>;
 template class KomoringHeightsFor<variant::Rule::yokonekoneko>;
 template class KomoringHeightsFor<variant::Rule::tenkyo>;
 template class KomoringHeightsFor<variant::Rule::tenjiku_mate>;
+template class KomoringHeightsFor<variant::Rule::patrol>;
+template class KomoringHeightsFor<variant::Rule::lortap>;
 #endif
 }  // namespace komori

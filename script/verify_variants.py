@@ -8,14 +8,18 @@ import subprocess
 from tempfile import NamedTemporaryFile
 
 
-RULES = (
+MOVEMENT_RULES = (
     "annan", "anhoku", "antouzai", "taimen", "haimen", "anki", "tenjiku",
     "neko", "nekoneko", "yokoneko", "yokonekoneko", "tenkyo", "tenjiku-mate",
 )
+CAPTURE_RULES = ("patrol", "lortap")
+RULES = (*MOVEMENT_RULES, *CAPTURE_RULES)
 
 ANNAN_START = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1"
 STANDARD_START = "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1"
 MATE = "8k/9/9/6B2/9/9/9/9/9 b G 1"
+LORTAP_MATE = "7gk/9/7P1/9/9/9/9/9/9 b G 1"
+LORTAP_MATING_MOVES = {"G*1b", "2c2b+"}
 NO_MATE = "8k/9/9/9/9/9/9/9/K8 b - 1"
 
 
@@ -91,7 +95,11 @@ def protocol_tests(engine):
         engine.set_rule(rule)
         start = ANNAN_START if rule == "annan" else STANDARD_START
         assert engine.sfen("position startpos") == start, rule
-        assert engine.mate(MATE) == ["G*1b"], rule
+        if rule == "lortap":
+            move, = engine.mate(LORTAP_MATE)
+            assert move in LORTAP_MATING_MOVES, move
+        else:
+            assert engine.mate(MATE) == ["G*1b"], rule
         assert engine.mate(NO_MATE) == ["nomate"], rule
         engine.send("go mate 5000")
         result, _ = engine.read_until(lambda line: line.startswith("checkmate"))
@@ -144,6 +152,7 @@ def protocol_tests(engine):
         assert engine.mate(sfen) not in (["nomate"], ["timeout"], []), rule
 
     tenjiku_mate_tests(engine)
+    capture_rule_tests(engine)
 
     engine.send("setoption name RuleSet value tenkyo", "go mate 1000")
     result, _ = engine.read_until(lambda line: line.startswith("checkmate"))
@@ -204,6 +213,57 @@ def tenjiku_mate_tests(engine):
     engine.send(f"position sfen {sfen}", "go")
     result, _ = engine.read_until(lambda line: line.startswith("bestmove"))
     assert result == f"bestmove {mate[0]}", result
+
+
+def capture_rule_tests(engine):
+    # Shogitter's opening examples: 2a3c captures the horse if the knight has the right support.
+    unsupported = "7g7f 3c3d 8h3c+"
+    supported = "7g7f 3c3d 9g9f 3a3b 8h3c+"
+    for rule in CAPTURE_RULES:
+        engine.set_rule(rule)
+        for moves, has_support in ((unsupported, False), (supported, True)):
+            position = f"position startpos moves {moves}"
+            allowed = has_support == (rule == "patrol")
+            assert ("2a3c" in engine.query(position, "moves")[0].split()) == allowed, (rule, position)
+            assert engine.query(f"{position} 2a3c") == (
+                [] if allowed else ["info string Illegal Input Move: 2a3c"]
+            ), (rule, position)
+
+        # The gold supports the capture destination, while the rook's starting square is unsupported.
+        moves = engine.moves("8k/9/9/4pG3/4R4/9/9/9/K8 b - 1")
+        assert ("5e5d" in moves) == (rule == "lortap")
+        assert "5e5f" in moves
+        moves = engine.moves("8k/4P4/6N2/9/9/9/9/9/K8 b PLN 1")
+        assert {"5b5a+", "3c2a+"} <= moves
+        assert not {"5b5a", "3c2a", "P*5c", "P*4a", "L*4a", "N*4a", "N*4b"} & moves
+
+        sfen = LORTAP_MATE if rule == "lortap" else MATE
+        assert engine.query(f"position sfen {sfen} moves G*1b", "mated") == ["1"]
+        engine.send(f"position sfen {sfen}", "go")
+        result, _ = engine.read_until(lambda line: line.startswith("bestmove"))
+        move = result.split()[1]
+        assert move in (LORTAP_MATING_MOVES if rule == "lortap" else {"G*1b"}), (rule, result)
+        assert engine.query(f"position sfen {sfen} moves {move}", "mated") == ["1"]
+
+    engine.set_rule("patrol")
+    # An unsupported bishop can support the checking rook. Capturing that bishop removes check.
+    sfen = "8k/7p1/7nR/9/6B2/9/9/9/9 w - 1"
+    assert "2c3e" in engine.moves(sfen)
+    assert "2c1e" not in engine.moves(sfen)
+    # Dropping a pawn to support the rook gives check and can be an illegal pawn-drop mate.
+    sfen = "7lk/7nR/9/9/9/9/9/9/9 b P 1"
+    assert "P*1c" not in engine.moves(sfen)
+    sfen = "7nk/7pR/9/9/9/9/9/9/9 b P 1"
+    assert engine.query(f"position sfen {sfen} moves P*1c", "moves") == ["2a1c"]
+
+    # Moving the pawn opens a line of support to the rook, reversing its ability to give check.
+    sfen = "8k/9/8R/7p1/6B2/9/9/9/9 w - 1"
+    assert "2d2e" not in engine.moves(sfen)
+    engine.set_rule("lortap")
+    assert "2d2e" in engine.moves(sfen)
+    # Blocking a line of support with a pawn drop can also deliver an illegal pawn-drop mate.
+    sfen = "7gk/8R/9/6B2/9/9/9/9/9 b P 1"
+    assert "P*2c" not in engine.moves(sfen)
 
 
 def antouzai_false_pin(sfen, move):
@@ -286,7 +346,7 @@ def main():
     with Engine(args.engine) as engine:
         protocol_tests(engine)
         if args.oracle_dir:
-            for rule in RULES:
+            for rule in MOVEMENT_RULES:
                 check_oracle(engine, rule, (args.oracle_dir / rule).resolve(), args.positions)
 
 

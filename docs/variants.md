@@ -1,6 +1,8 @@
-# 性能変化系の変則将棋
+# 対応する変則将棋
 
-Haitaka Variants の9×9性能変化系ルールに対応しています。通常の SFEN と USI 指し手表記で局面を指定し、`go mate` または `go` で王手を続ける詰みを探索できます。
+9×9の性能変化系・駒取り制限ルールに対応しています。通常の SFEN と USI 指し手表記で局面を指定し、`go mate` または `go` で王手を続ける詰みを探索できます。
+
+## 性能変化系
 
 | ルール名 | ビルド・USI での値 | どの駒の利きを借りるか |
 | --- | --- | --- |
@@ -22,7 +24,16 @@ Haitaka Variants の9×9性能変化系ルールに対応しています。通�
 
 天竺（ID 176）では成駒の利きも借りられ、王手が解けると借りた利きを失います。王手放置は禁止で、王手をかけた結果、相手玉が借りた利きで自玉を攻撃する手も違法です。従来の天竺は加南（ID 56）に改名されました。既存のビルド設定や USI クライアントでは、加南を引き続き `tenjiku` で指定できます。[将棋ったーのルール変更](https://github.com/na2hiro/shogitter/pull/958)
 
-歩を打って詰ませる手は、別の駒の利きが変わって王手になる場合も打ち歩詰めとして禁じます。
+## 駒取り制限
+
+| ルール名 | ビルド・USI での値 | 敵駒を取れる条件 |
+| --- | --- | --- |
+| Patrol（ID 112） | `patrol` | 移動元に味方の駒の利きがある。[将棋ったーのルール](https://shogitter.com/rule/Patrol%E5%B0%86%E6%A3%8B) |
+| Lortap（ID 113） | `lortap` | 移動元に味方の駒の利きがない。[将棋ったーのルール](https://shogitter.com/rule/Lortap%E5%B0%86%E6%A3%8B) |
+
+紐は味方の駒の本来の利きで判定します。王手にも同じ駒取り条件を適用するため、紐が付いたり外れたりするだけで王手や王手解除が起こります。空き升への移動や駒打ちでは、着手する駒の紐を問いません。成り、二歩、行き所のない駒の制限は本将棋と同じです。
+
+全ルールで、歩打ちによって別の駒が王手をかけて詰む場合も打ち歩詰めとして禁じます。
 
 ## ビルドと利用
 
@@ -54,7 +65,7 @@ python3 script/verify_variants.py source/KomoringHeights-by-gcc-all
 python3 script/verify_variants.py source/KomoringHeights-by-gcc-all --oracle-dir /path/to/oracles --positions 1024
 ```
 
-`--oracle-dir` には Haitaka Variants で `cargo build -p haitaka --release --example rule_oracle --features <rule>` を実行し、各ルール名で保存したバイナリを置きます。天竺（`tenjiku-mate`）には `a9eaa87`、他の12ルールには `87a106b` を使います。安東西でピンに見える駒が、相手に飛車や角の利きを与えている駒を取って王手筋を消せるケースは、着手後の盤面を Haitaka に再入力して検証します。
+`--oracle-dir` で照合する対象は性能変化系の13ルールです。Haitaka Variants で `cargo build -p haitaka --release --example rule_oracle --features <rule>` を実行し、各ルール名で保存したバイナリを置きます。天竺（`tenjiku-mate`）には `a9eaa87`、他の12ルールには `87a106b` を使います。安東西でピンに見える駒が、相手に飛車や角の利きを与えている駒を取って王手筋を消せるケースは、着手後の盤面を Haitaka に再入力して検証します。
 
 `87a106b` は、別の駒の利きが変わって詰む歩打ちを許します。参照版が勝ちと判定した歩打ちを本エンジンが除外した場合は、着手後の局面を読み込み、詰みであることを確認します。
 
