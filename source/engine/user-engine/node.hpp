@@ -296,7 +296,7 @@ inline std::pair<Move, Hand> CheckMate1Ply(NodeFor<R>& n) {
       return false;
     }
     auto after = board;
-    after.Play(n.Us(), move, variant::CaptureEffectFor<R>(board, n.Us(), move));
+    after.Play(n.Us(), move, variant::CaptureEffectFor<R>(board, move));
     if (variant::HasLegalMove<R>(after, ~n.Us())) {
       return false;
     }

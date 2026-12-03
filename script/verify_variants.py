@@ -276,6 +276,7 @@ def capture_rule_tests(engine):
 
 def madrasi_tests(engine):
     engine.set_rule("madrasi")
+    assert engine.query("position startpos moves 7g7f 3c3d 8h2b+") == ["info string Illegal Input Move: 8h2b+"]
     frozen = "8k/9/4r4/9/9/9/4R4/9/K8 b G 1"
     assert not any(move.startswith("5g") for move in engine.moves(frozen))
     assert engine.query(f"position sfen {frozen} moves 5g4g") == ["info string Illegal Input Move: 5g4g"]
@@ -298,9 +299,9 @@ def capture_effect_tests(engine):
     engine.set_rule("pwc")
     # Rebirth preserves the captured piece's owner and promotion.
     assert_transition("8k/9/9/4+p4/4R4/9/9/9/K8 b - 1", "5e5d", "8k/9/9/4R4/4+p4/9/9/9/K8 w - 2")
-    # Rebirth falls back to hand if it would cause nifu or strand the captured piece.
-    assert_transition("8k/9/5p3/4pR3/9/9/9/9/K8 b - 1", "4d5d", "8k/9/5p3/4R4/9/9/9/9/K8 w P 2")
-    assert_transition("8k/9/9/9/9/9/4n4/9/K3R4 b - 1", "5i5g", "8k/9/9/9/9/9/4R4/9/K8 w N 2")
+    # Shogitter checks the moving piece and still restores a victim with nifu or no future move.
+    assert_transition("8k/9/5p3/4pR3/9/9/9/9/K8 b - 1", "4d5d", "8k/9/5p3/4Rp3/9/9/9/9/K8 w - 2")
+    assert_transition("8k/9/9/9/9/9/4n4/9/K3R4 b - 1", "5i5g", "8k/9/9/9/9/9/4R4/9/K3n4 w - 2")
     assert_transition(CAPTURE_MATE, "1e1d", "7lk/7l1/9/8R/8p/9/9/9/9 w - 2")
     cycle = "8k/9/9/4R4/4r4/9/9/9/K8 b -"
     assert engine.sfen(f"position sfen {cycle} 1 moves 5d5e 5d5e") == f"{cycle} 3"
@@ -312,18 +313,23 @@ def capture_effect_tests(engine):
 
     engine.set_rule("rifle")
     corner_capture = "4g3k/4P4/9/9/9/9/9/9/K8 b - 1"
-    assert_transition(corner_capture, "5b5a", "8k/4P4/9/9/9/9/9/9/K8 w G 2")
+    assert "5b5a" not in engine.moves(corner_capture)
     assert_transition(corner_capture, "5b5a+", "8k/4+P4/9/9/9/9/9/9/K8 w G 2")
     assert_transition("8k/9/9/4p4/4K4/9/9/9/9 b - 1", "5e5d", "8k/9/9/9/4K4/9/9/9/9 w P 2")
     assert "5e5d" not in engine.moves("4r3k/9/9/4p4/4K4/9/9/9/9 b - 1")
     assert_transition(CAPTURE_MATE, "1e1d", "7lk/7l1/9/9/8R/9/9/9/9 w P 2")
 
     engine.set_rule("andernach")
-    assert_transition(corner_capture, "5b5a", "4p3k/9/9/9/9/9/9/9/K8 w G 2")
+    assert "5b5a" not in engine.moves(corner_capture)
     assert_transition(corner_capture, "5b5a+", "4+p3k/9/9/9/9/9/9/9/K8 w G 2")
     assert_transition("8k/9/9/4p4/4K4/9/9/9/9 b - 1", "5e5d", "8k/9/9/4K4/9/9/9/9/9 w P 2")
-    assert_transition("8k/9/4p4/4g4/4P4/9/9/9/K8 b - 1", "5e5d", "8k/9/4p4/4P4/9/9/9/9/K8 w G 2")
-    assert "5b5a" not in engine.moves(corner_capture.replace("/9/9/K8", "/4p4/9/K8"))
+    nifu = "8k/9/4p4/4g4/4P4/9/9/9/K8 b - 1"
+    assert "5e5d" not in engine.moves(nifu)
+    assert engine.query(f"position sfen {nifu} moves 5e5d") == ["info string Illegal Input Move: 5e5d"]
+    can_promote = "8k/4g4/4P4/9/4p4/9/9/9/K8 b - 1"
+    assert "5c5b" not in engine.moves(can_promote)
+    assert_transition(can_promote, "5c5b+", "8k/4+p4/9/9/4p4/9/9/9/K8 w G 2")
+    assert_transition("8k/9/9/4p4/4P4/9/9/9/K8 b - 1", "5e5d", "8k/9/9/4p4/9/9/9/9/K8 w P 2")
     # The flipped rook would give check to the capturing side's king.
     assert "5e5d" not in engine.moves("8k/9/9/4p4/4R4/9/9/9/4K4 b - 1")
     # A defending bishop that takes the checking gold flips and guards the final drop.

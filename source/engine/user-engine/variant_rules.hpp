@@ -323,7 +323,7 @@ inline bool HasPawnOnFile(const Board& board, Color us, Square to, Square except
 }
 
 template <Rule R>
-CaptureEffect CaptureEffectFor(const Board& board, Color us, Move move) {
+CaptureEffect CaptureEffectFor(const Board& board, Move move) {
   if constexpr (kChangesCaptures<R>) {
     const auto to = to_sq(move);
     const auto victim = board.At(to);
@@ -333,14 +333,9 @@ CaptureEffect CaptureEffectFor(const Board& board, Color us, Move move) {
     if constexpr (R == Rule::rifle) {
       return CaptureEffect::rifle;
     } else if constexpr (R == Rule::pwc) {
-      const auto from = from_sq(move);
-      const auto pt = type_of(victim);
-      if (!DeadSquare<R>(pt, ~us, from) && (pt != PAWN || !HasPawnOnFile(board, ~us, from, to))) {
-        return CaptureEffect::rebirth;
-      }
+      return CaptureEffect::rebirth;
     } else if constexpr (R == Rule::andernach) {
-      const auto pt = type_of(static_cast<Piece>(move >> 16));
-      if (pt != KING && (pt != PAWN || !HasPawnOnFile(board, ~us, to, to))) {
+      if (type_of(board.At(from_sq(move))) != KING) {
         return CaptureEffect::flip;
       }
     }
@@ -352,7 +347,7 @@ template <Rule R>
 CaptureEffect CaptureEffectFor(const Position& pos, Move move) {
   if constexpr (kChangesCaptures<R>) {
     if (!is_drop(move) && pos.piece_on(to_sq(move)) != NO_PIECE) {
-      return CaptureEffectFor<R>(Board{pos}, pos.side_to_move(), move);
+      return CaptureEffectFor<R>(Board{pos}, move);
     }
   }
   return CaptureEffect::normal;
@@ -366,13 +361,15 @@ bool CanLand(const Board& board, Color us, Move move, CaptureEffect effect) {
   if (is_promote(move)) {
     return PAWN <= pt && pt <= ROOK && canPromote(us, from, to);
   }
-  if (effect == CaptureEffect::rifle) {
-    return true;
+  // Shogitter decides promotion on the capture square, before returning or flipping the mover.
+  if (DeadSquare<R>(pt, us, to)) {
+    return false;
   }
   if (effect == CaptureEffect::flip) {
-    return !DeadSquare<R>(pt, ~us, to);
+    // The victim is gone when the flipped pawn is checked for nifu.
+    return pt != PAWN || !HasPawnOnFile(board, ~us, to, to);
   }
-  return !DeadSquare<R>(pt, us, to) && (pt != PAWN || !HasPawnOnFile(board, us, to, from));
+  return pt != PAWN || !HasPawnOnFile(board, us, to, from);
 }
 
 template <Rule R>
@@ -414,7 +411,7 @@ std::optional<Bitboard> TryMove(const Position& pos, Move move) {
         !(MoveEffects<R>(board, us, from, board.Occupied()) & to)) {
       return std::nullopt;
     }
-    effect = CaptureEffectFor<R>(board, us, move);
+    effect = CaptureEffectFor<R>(board, move);
     if (!CanLand<R>(board, us, move, effect)) {
       return std::nullopt;
     }
@@ -428,7 +425,7 @@ bool Generate(const Board& board, Color us, const F& visit) {
   const auto occupied = board.Occupied();
   const auto targets = ~(board.Pieces(us) | Bitboard(board.King(~us)));
   const auto accept = [&](Move move) {
-    const auto effect = CaptureEffectFor<R>(board, us, move);
+    const auto effect = CaptureEffectFor<R>(board, move);
     if (!is_drop(move) && !CanLand<R>(board, us, move, effect)) {
       return false;
     }
@@ -473,7 +470,7 @@ void DoMove(Position& pos, Move move, StateInfo& state) {
   } else {
     const auto us = pos.side_to_move();
     Board after{pos};
-    const auto effect = CaptureEffectFor<R>(after, us, move);
+    const auto effect = CaptureEffectFor<R>(after, move);
     after.Play(us, move, effect);
     pos.do_move_with_checkers(move, state, Checkers<R>(after, ~us), effect);
   }
@@ -489,7 +486,7 @@ bool VerifyMate(const Position& pos, bool root_is_attacker, const std::vector<Mo
                      [&](Move legal, Bitboard checkers) { return legal == move && (us != attacker || checkers); })) {
       return false;
     }
-    board.Play(us, move, CaptureEffectFor<R>(board, us, move));
+    board.Play(us, move, CaptureEffectFor<R>(board, move));
     us = ~us;
   }
   return us != attacker && Checkers<R>(board, us) && !HasLegalMove<R>(board, us);
