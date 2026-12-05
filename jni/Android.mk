@@ -251,6 +251,7 @@ ifneq ($(RULESET),all)
 CPPFLAGS += -DKOMORI_FIXED_RULE=$(subst -,_,$(RULESET))
 endif
 LOCAL_SRC_FILES += \
+		../source/engine/user-engine/duck.cpp \
 		../source/engine/user-engine/initial_estimation.cpp \
 		../source/engine/user-engine/komoring_heights.cpp \
 		../source/engine/user-engine/user-search.cpp

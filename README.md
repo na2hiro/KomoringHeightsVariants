@@ -27,6 +27,7 @@ USIプロトコルの検討機能（`go ...`）および詰将棋解答機能（
 詳細なエンジンオプションについては [EngineOptions](source/engine/user-engine/docs/EngineOptions.txt) を参照してください。
 
 安南・天竺・Patrol・Lortap・マドラシ・PWC・ライフル・Andernach・クイーン王などの変則将棋20ルールでも `go` と `go mate` を使用できます。
+アヒル将棋では、指定局面から相手の玉を取り切る手順を探索できます。
 ルール名、ビルド方法、USI の設定例は [変則将棋](docs/variants.md) を参照してください。
 
 ## How to Build

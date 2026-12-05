@@ -1,4 +1,5 @@
 #include "komoring_heights.hpp"
+#include "duck.hpp"
 #include "path_keys.hpp"
 #include "thread_initialization.hpp"
 #include "typedefs.hpp"
@@ -37,6 +38,13 @@ Rule g_requested_rule = komori::variant::kDefaultRule;
 Rule g_active_rule = komori::variant::kDefaultRule;
 komori::EngineOption g_option;
 std::atomic_bool g_path_key_init_flag;
+
+struct DuckSearch {
+  komori::duck::Game game;
+  komori::duck::Limits limits;
+};
+
+std::optional<DuckSearch> g_duck_search;
 
 komori::NodeState g_search_result = komori::NodeState::kUnknown;
 
@@ -80,7 +88,11 @@ void PrintResult(bool is_mate_search, LoseKind kind, const std::string& pv_moves
   }
 }
 
-bool IsValidVariantSfen(const std::string& sfen) {
+}  // namespace
+
+namespace komori::variant {
+
+bool IsValidSfen(const std::string& sfen) {
   std::istringstream input{sfen};
   std::string board, turn, hands, ply, extra;
   if (!(input >> board >> turn >> hands >> ply) || (input >> extra) || (turn != "b" && turn != "w")) {
@@ -162,10 +174,6 @@ bool IsValidVariantSfen(const std::string& sfen) {
   }
   return count == 0;
 }
-}  // namespace
-
-namespace komori::variant {
-
 Rule ActiveRule() {
   return g_active_rule;
 }
@@ -174,12 +182,12 @@ bool RuleChangePending() {
 }
 
 bool SetPosition(Position& pos, StateInfo& state, Thread* thread, const std::string& sfen) {
-  if (g_active_rule != Rule::standard && !IsValidVariantSfen(sfen)) {
+  if (g_active_rule != Rule::standard && !IsValidSfen(sfen)) {
     return false;
   }
   pos.set(sfen, &state, thread, g_active_rule != Rule::standard);
   return Dispatch(g_active_rule, [&](auto rule) {
-    if constexpr (rule() != Rule::standard) {
+    if constexpr (rule() != Rule::standard && rule() != Rule::duck) {
       const Board board{pos};
       if (Checkers<rule()>(board, ~pos.side_to_move())) {
         return false;
@@ -196,7 +204,7 @@ Move ParseMove(const Position& pos, const std::string& token, Bitboard* checkers
   }
   const auto move = pos.to_move(USI::to_move16(token));
   return Dispatch(g_active_rule, [&](auto rule) {
-    if constexpr (rule() != Rule::standard) {
+    if constexpr (rule() != Rule::standard && rule() != Rule::duck) {
       if (const auto legal = TryMove<rule()>(pos, move)) {
         if (checkers) {
           *checkers = *legal;
@@ -211,7 +219,7 @@ Move ParseMove(const Position& pos, const std::string& token, Bitboard* checkers
 std::vector<Move> LegalMoves(const Position& pos) {
   return Dispatch(g_active_rule, [&](auto rule) {
     std::vector<Move> moves;
-    if constexpr (rule() != Rule::standard) {
+    if constexpr (rule() != Rule::standard && rule() != Rule::duck) {
       Generate<rule()>(Board{pos}, pos.side_to_move(), [&](Move move, Bitboard) {
         moves.push_back(move);
         return false;
@@ -222,6 +230,15 @@ std::vector<Move> LegalMoves(const Position& pos) {
 }
 
 }  // namespace komori::variant
+
+void komori::duck::StartSearch(const Game& game, const Limits& limits) {
+  auto* main = Threads.main();
+  Threads.stop = true;
+  main->wait_for_search_finished();
+  g_duck_search = DuckSearch{game, limits};
+  Threads.stop = false;
+  main->start_searching();
+}
 
 // USI拡張コマンド"user"が送られてくるとこの関数が呼び出される。実験に使ってください。
 void user_test(Position& pos, std::istringstream& is) {}
@@ -270,16 +287,50 @@ void Search::clear() {
 
   if (!g_searcher || komori::variant::RuleChangePending()) {
     g_active_rule = g_requested_rule;
-    g_searcher = komori::variant::Dispatch(
-        g_active_rule, [](auto rule) -> std::unique_ptr<Searcher> { return std::make_unique<RuleSearcher<rule()>>(); });
+    g_searcher = komori::variant::Dispatch(g_active_rule, [](auto rule) -> std::unique_ptr<Searcher> {
+      if constexpr (rule() == Rule::duck) {
+        return nullptr;
+      } else {
+        return std::make_unique<RuleSearcher<rule()>>();
+      }
+    });
   }
-  g_searcher->Init(g_option, Threads.size());
+  if (g_searcher) {
+    g_searcher->Init(g_option, Threads.size());
+  }
 }
 
 // 探索開始時に呼び出される。
 // この関数内で初期化を終わらせ、slaveスレッドを起動してThread::search()を呼び出す。
 // そのあとslaveスレッドを終了させ、ベストな指し手を返すこと。
 void MainThread::search() {
+  if (g_duck_search) {
+    auto request = std::move(*g_duck_search);
+    g_duck_search.reset();
+    const auto result = komori::duck::Solve(std::move(request.game), request.limits, Threads.stop);
+    Threads.stop = true;
+    if (!request.limits.mate) {
+      const auto move = result.line.empty() ? "resign" : komori::duck::ToUsi(result.line.front());
+      sync_cout << "bestmove " << move << sync_endl;
+    } else if (result.outcome == komori::duck::Outcome::win) {
+      std::ostringstream out;
+      out << "checkmate";
+      for (const auto turn : result.line) {
+        out << ' ' << komori::duck::ToUsi(turn);
+      }
+      sync_cout << out.str() << sync_endl;
+    } else {
+      const auto kind = result.outcome == komori::duck::Outcome::no_win ? LoseKind::kNoMate : LoseKind::kTimeout;
+      PrintResult(true, kind);
+    }
+    return;
+  }
+  if (g_active_rule == Rule::duck) {
+    Threads.stop = true;
+    sync_cout << "info string Use the USI go command with duck" << sync_endl;
+    sync_cout << (Search::Limits.mate ? "checkmate timeout" : "bestmove resign") << sync_endl;
+    return;
+  }
   // `go mate` で探索開始したときは true、`go` で探索開始したときは false
   const bool is_mate_search = Search::Limits.mate != 0;
   const bool is_root_or_node = IsPosOrNode(rootPos);

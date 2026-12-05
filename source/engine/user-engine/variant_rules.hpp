@@ -34,6 +34,7 @@ enum class Rule {
   rifle = 1002,
   andernach = 1003,
   queen_king = 147,
+  duck = 171,
 };
 
 struct RuleInfo {
@@ -53,6 +54,7 @@ inline constexpr std::array kRules{
     RuleInfo{Rule::madrasi, "madrasi"},   RuleInfo{Rule::pwc, "pwc"},
     RuleInfo{Rule::rifle, "rifle"},       RuleInfo{Rule::andernach, "andernach"},
     RuleInfo{Rule::queen_king, "queen-king"},
+    RuleInfo{Rule::duck, "duck"},
 };
 
 inline constexpr char kAnnanStartpos[] = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1";
@@ -124,7 +126,9 @@ class Board {
     pieces_[us] ^= from;
     if (captured != NO_PIECE) {
       pieces_[~us] ^= to;
-      if (effect != CaptureEffect::rebirth) {
+      if (type_of(captured) == KING) {
+        kings_[~us] = SQ_NB;
+      } else if (effect != CaptureEffect::rebirth) {
         add_hand(hands_[us], raw_type_of(captured));
       }
     }
@@ -314,7 +318,7 @@ bool DeadSquare(PieceType pt, Color us, Square to) {
   if constexpr (R == Rule::anhoku || R == Rule::taimen) {
     // There is no square in front of the last rank to provide new movement.
     return pt >= PAWN && pt <= KNIGHT && relative_rank(us, rank_of(to)) == RANK_1;
-  } else if constexpr (R == Rule::tenjiku_mate || R == Rule::queen_king || R == Rule::madrasi ||
+  } else if constexpr (R == Rule::tenjiku_mate || R == Rule::queen_king || R == Rule::madrasi || R == Rule::duck ||
                        kRestrictsCapture<R> || kChangesCaptures<R>) {
     const auto rank = relative_rank(us, rank_of(to));
     return (pt == PAWN || pt == LANCE) ? rank == RANK_1 : pt == KNIGHT && rank <= RANK_2;
@@ -436,20 +440,9 @@ std::optional<Bitboard> TryMove(const Position& pos, Move move) {
   return LegalAfter<R>(board, us, move, effect);
 }
 
-// Callback returns true to terminate enumeration early.
+// Generate the piece part of a turn. The caller supplies extra blockers and validates the final position.
 template <Rule R, typename F>
-bool Generate(const Board& board, Color us, const F& visit) {
-  const auto occupied = board.Occupied();
-  const auto targets = ~(board.Pieces(us) | Bitboard(board.King(~us)));
-  const auto accept = [&](Move move) {
-    const auto effect = CaptureEffectFor<R>(board, move);
-    if (!is_drop(move) && !CanLand<R>(board, us, move, effect)) {
-      return false;
-    }
-    const auto checkers = LegalAfter<R>(board, us, move, effect);
-    return checkers && visit(move, *checkers);
-  };
-
+bool GeneratePieceMoves(const Board& board, Color us, Bitboard occupied, Bitboard targets, const F& accept) {
   for (const auto from : board.Pieces(us)) {
     const auto pc = board.At(from);
     for (const auto to : MoveEffects<R>(board, us, from, occupied) & targets) {
@@ -473,6 +466,20 @@ bool Generate(const Board& board, Color us, const F& visit) {
     }
   }
   return false;
+}
+
+// Callback returns true to terminate enumeration early.
+template <Rule R, typename F>
+bool Generate(const Board& board, Color us, const F& visit) {
+  const auto targets = ~(board.Pieces(us) | Bitboard(board.King(~us)));
+  return GeneratePieceMoves<R>(board, us, board.Occupied(), targets, [&](Move move) {
+    const auto effect = CaptureEffectFor<R>(board, move);
+    if (!is_drop(move) && !CanLand<R>(board, us, move, effect)) {
+      return false;
+    }
+    const auto checkers = LegalAfter<R>(board, us, move, effect);
+    return checkers && visit(move, *checkers);
+  });
 }
 
 template <Rule R>
