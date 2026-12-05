@@ -333,9 +333,16 @@ CaptureEffect CaptureEffectFor(const Board& board, Move move) {
     if constexpr (R == Rule::rifle) {
       return CaptureEffect::rifle;
     } else if constexpr (R == Rule::pwc) {
-      return CaptureEffect::rebirth;
+      const auto from = from_sq(move);
+      const auto pt = type_of(victim);
+      const auto owner = color_of(victim);
+      if (!DeadSquare<R>(pt, owner, from) && (pt != PAWN || !HasPawnOnFile(board, owner, from, to))) {
+        return CaptureEffect::rebirth;
+      }
     } else if constexpr (R == Rule::andernach) {
-      if (type_of(board.At(from_sq(move))) != KING) {
+      const auto pt = type_of(static_cast<Piece>(move >> 16));
+      const auto owner = color_of(victim);
+      if (pt != KING && (pt != PAWN || !HasPawnOnFile(board, owner, to, to))) {
         return CaptureEffect::flip;
       }
     }
@@ -361,15 +368,15 @@ bool CanLand(const Board& board, Color us, Move move, CaptureEffect effect) {
   if (is_promote(move)) {
     return PAWN <= pt && pt <= ROOK && canPromote(us, from, to);
   }
-  // Shogitter decides promotion on the capture square, before returning or flipping the mover.
-  if (DeadSquare<R>(pt, us, to)) {
-    return false;
+  // The capture destination determines promotion eligibility. Mandatory promotion
+  // depends on where the unpromoted piece ends up and which way it faces.
+  if (effect == CaptureEffect::rifle) {
+    return !DeadSquare<R>(pt, us, from) && (pt != PAWN || !HasPawnOnFile(board, us, from, from));
   }
   if (effect == CaptureEffect::flip) {
-    // The victim is gone when the flipped pawn is checked for nifu.
-    return pt != PAWN || !HasPawnOnFile(board, ~us, to, to);
+    return !DeadSquare<R>(pt, ~us, to);
   }
-  return pt != PAWN || !HasPawnOnFile(board, us, to, from);
+  return !DeadSquare<R>(pt, us, to) && (pt != PAWN || !HasPawnOnFile(board, us, to, from));
 }
 
 template <Rule R>

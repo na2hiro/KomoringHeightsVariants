@@ -64,11 +64,17 @@ TEST(NodeTest, CaptureEffectsPreserveKeysAndUndo) {
   CheckVariantCapture<Rule::pwc>("8k/9/9/4+p4/4R4/9/9/9/K8 b - 1", make_move(SQ_55, SQ_54, B_ROOK),
                                  "8k/9/9/4R4/4+p4/9/9/9/K8 w - 2");
   CheckVariantCapture<Rule::pwc>("8k/9/5p3/4pR3/9/9/9/9/K8 b - 1", make_move(SQ_44, SQ_54, B_ROOK),
-                                 "8k/9/5p3/4Rp3/9/9/9/9/K8 w - 2");
+                                 "8k/9/5p3/4R4/9/9/9/9/K8 w P 2");
+  CheckVariantCapture<Rule::pwc>("8k/9/9/9/9/9/4n4/9/K3R4 b - 1", make_move(SQ_59, SQ_57, B_ROOK),
+                                 "8k/9/9/9/9/9/4R4/9/K8 w N 2");
   CheckVariantCapture<Rule::rifle>("8k/9/9/4p4/4K4/9/9/9/9 b - 1", make_move(SQ_55, SQ_54, B_KING),
                                    "8k/9/9/9/4K4/9/9/9/9 w P 2");
+  CheckVariantCapture<Rule::rifle>("4g3k/4P4/9/9/9/9/9/9/K8 b - 1", make_move(SQ_52, SQ_51, B_PAWN),
+                                   "8k/4P4/9/9/9/9/9/9/K8 w G 2");
   CheckVariantCapture<Rule::andernach>("4g3k/4P4/9/9/9/9/9/9/K8 b - 1", make_move_promote(SQ_52, SQ_51, B_PAWN),
                                        "4+p3k/9/9/9/9/9/9/9/K8 w G 2");
+  CheckVariantCapture<Rule::andernach>("8k/9/4p4/4g4/4P4/9/9/9/K8 b - 1", make_move(SQ_55, SQ_54, B_PAWN),
+                                       "8k/9/4p4/4P4/9/9/9/9/K8 w G 2");
 }
 
 TEST(NodeTest, IsRootOrNode) {

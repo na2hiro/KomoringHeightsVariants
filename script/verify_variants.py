@@ -299,9 +299,9 @@ def capture_effect_tests(engine):
     engine.set_rule("pwc")
     # Rebirth preserves the captured piece's owner and promotion.
     assert_transition("8k/9/9/4+p4/4R4/9/9/9/K8 b - 1", "5e5d", "8k/9/9/4R4/4+p4/9/9/9/K8 w - 2")
-    # Shogitter checks the moving piece and still restores a victim with nifu or no future move.
-    assert_transition("8k/9/5p3/4pR3/9/9/9/9/K8 b - 1", "4d5d", "8k/9/5p3/4Rp3/9/9/9/9/K8 w - 2")
-    assert_transition("8k/9/9/9/9/9/4n4/9/K3R4 b - 1", "5i5g", "8k/9/9/9/9/9/4R4/9/K3n4 w - 2")
+    # A victim with nifu or no future move at the rebirth square goes to hand.
+    assert_transition("8k/9/5p3/4pR3/9/9/9/9/K8 b - 1", "4d5d", "8k/9/5p3/4R4/9/9/9/9/K8 w P 2")
+    assert_transition("8k/9/9/9/9/9/4n4/9/K3R4 b - 1", "5i5g", "8k/9/9/9/9/9/4R4/9/K8 w N 2")
     assert_transition(CAPTURE_MATE, "1e1d", "7lk/7l1/9/8R/8p/9/9/9/9 w - 2")
     cycle = "8k/9/9/4R4/4r4/9/9/9/K8 b -"
     assert engine.sfen(f"position sfen {cycle} 1 moves 5d5e 5d5e") == f"{cycle} 3"
@@ -310,28 +310,49 @@ def capture_effect_tests(engine):
     mate = engine.mate(pwc_three_ply)
     assert len(mate) == 3, mate
     assert engine.query(f"position sfen {pwc_three_ply} moves {' '.join(mate)}", "mated") == ["1"]
+    # Without a pawn on 8i, the bishop exposes its king to the rook (PWC No. 2).
+    pinned = "8k/8p/9/9/9/9/9/9/KBr6 b rb4g4s4n4l17p 1"
+    assert not {"8i1b", "8i1b+"} & engine.moves(pinned)
+    assert engine.query(f"position sfen {pinned} moves 8i1b+") == ["info string Illegal Input Move: 8i1b+"]
+    # The final capture still mates and adds a pawn to the attacker's hand (PWC No. 3).
+    pwc_nifu_mate = "kp7/p8/2S6/9/9/9/9/9/9 b 2r2b4g3s4n4l16p 1"
+    sequence = "7c8b 8a8b 8a9b+"
+    assert engine.mate(pwc_nifu_mate) == sequence.split()
+    position = f"position sfen {pwc_nifu_mate} moves {sequence}"
+    assert engine.sfen(position) == "k8/+Sp7/9/9/9/9/9/9/9 w P2r2b4g3s4n4l16p 4"
+    assert engine.query(position, "mated") == ["1"]
 
     engine.set_rule("rifle")
     corner_capture = "4g3k/4P4/9/9/9/9/9/9/K8 b - 1"
-    assert "5b5a" not in engine.moves(corner_capture)
+    assert_transition(corner_capture, "5b5a", "8k/4P4/9/9/9/9/9/9/K8 w G 2")
     assert_transition(corner_capture, "5b5a+", "8k/4+P4/9/9/9/9/9/9/K8 w G 2")
+    rifle_reply = "7l1/9/9/9/9/8p/6K1k/8l/7N1 w N2r2b4g4s2n2l17p 2"
+    assert engine.moves(rifle_reply) == {"2a2i", "2a2i+"}
+    assert_transition(rifle_reply, "2a2i", "7l1/9/9/9/9/8p/6K1k/8l/9 b N2r2b4g4s3n2l17p 3")
+    assert "5b5a" not in engine.moves("8k/4P4/9/9/9/9/9/9/K8 b - 1")
     assert_transition("8k/9/9/4p4/4K4/9/9/9/9 b - 1", "5e5d", "8k/9/9/9/4K4/9/9/9/9 w P 2")
     assert "5e5d" not in engine.moves("4r3k/9/9/4p4/4K4/9/9/9/9 b - 1")
     assert_transition(CAPTURE_MATE, "1e1d", "7lk/7l1/9/9/8R/9/9/9/9 w P 2")
 
     engine.set_rule("andernach")
-    assert "5b5a" not in engine.moves(corner_capture)
+    assert_transition(corner_capture, "5b5a", "4p3k/9/9/9/9/9/9/9/K8 w G 2")
     assert_transition(corner_capture, "5b5a+", "4+p3k/9/9/9/9/9/9/9/K8 w G 2")
+    corner_nifu = "4g3k/4P4/9/9/4p4/9/9/9/K8 b - 1"
+    assert "5b5a" not in engine.moves(corner_nifu)
+    assert_transition(corner_nifu, "5b5a+", "4+p3k/9/9/9/4p4/9/9/9/K8 w G 2")
     assert_transition("8k/9/9/4p4/4K4/9/9/9/9 b - 1", "5e5d", "8k/9/9/4K4/9/9/9/9/9 w P 2")
     nifu = "8k/9/4p4/4g4/4P4/9/9/9/K8 b - 1"
-    assert "5e5d" not in engine.moves(nifu)
-    assert engine.query(f"position sfen {nifu} moves 5e5d") == ["info string Illegal Input Move: 5e5d"]
+    assert_transition(nifu, "5e5d", "8k/9/4p4/4P4/9/9/9/9/K8 w G 2")
     can_promote = "8k/4g4/4P4/9/4p4/9/9/9/K8 b - 1"
-    assert "5c5b" not in engine.moves(can_promote)
+    assert_transition(can_promote, "5c5b", "8k/4P4/9/9/4p4/9/9/9/K8 w G 2")
     assert_transition(can_promote, "5c5b+", "8k/4+p4/9/9/4p4/9/9/9/K8 w G 2")
     assert_transition("8k/9/9/4p4/4P4/9/9/9/K8 b - 1", "5e5d", "8k/9/9/4p4/9/9/9/9/K8 w P 2")
     # The flipped rook would give check to the capturing side's king.
     assert "5e5d" not in engine.moves("8k/9/9/4p4/4R4/9/9/9/4K4 b - 1")
+    # The defending pawn keeps its owner when taking the checking knight (Andernach No. 3).
+    andernach_reply = "p1p6/kP7/np+P6/1N7/9/9/9/9/9 w 2r2b4g4s2n4l13p 4"
+    assert engine.moves(andernach_reply) == {"8c8d"}
+    assert_transition(andernach_reply, "8c8d", "p1p6/kP7/n1+P6/1p7/9/9/9/9/9 b 2r2b4g4s3n4l13p 5")
     # A defending bishop that takes the checking gold flips and guards the final drop.
     andernach_three_ply = "7pk/5N3/6G2/9/4B3b/9/9/9/9 b G 1"
     mate = engine.mate(andernach_three_ply)
