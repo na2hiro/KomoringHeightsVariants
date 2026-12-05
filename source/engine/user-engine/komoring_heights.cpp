@@ -678,5 +678,6 @@ template class KomoringHeightsFor<variant::Rule::madrasi>;
 template class KomoringHeightsFor<variant::Rule::pwc>;
 template class KomoringHeightsFor<variant::Rule::rifle>;
 template class KomoringHeightsFor<variant::Rule::andernach>;
+template class KomoringHeightsFor<variant::Rule::queen_king>;
 #endif
 }  // namespace komori

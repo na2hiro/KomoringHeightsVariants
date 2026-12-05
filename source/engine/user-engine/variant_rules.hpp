@@ -33,6 +33,7 @@ enum class Rule {
   pwc = 1001,
   rifle = 1002,
   andernach = 1003,
+  queen_king = 147,
 };
 
 struct RuleInfo {
@@ -51,6 +52,7 @@ inline constexpr std::array kRules{
     RuleInfo{Rule::patrol, "patrol"},     RuleInfo{Rule::lortap, "lortap"},
     RuleInfo{Rule::madrasi, "madrasi"},   RuleInfo{Rule::pwc, "pwc"},
     RuleInfo{Rule::rifle, "rifle"},       RuleInfo{Rule::andernach, "andernach"},
+    RuleInfo{Rule::queen_king, "queen-king"},
 };
 
 inline constexpr char kAnnanStartpos[] = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1";
@@ -231,6 +233,13 @@ inline Bitboard PotentialAttackers(const Board& board, Color us, Square to, cons
 
 template <Rule R>
 Bitboard Effects(const Board& board, Color us, Square from, const Bitboard& occupied) {
+  if constexpr (R == Rule::queen_king) {
+    const auto pc = board.At(from);
+    if (type_of(pc) == KING) {
+      return rookEffect(from, occupied) | bishopEffect(from, occupied);
+    }
+    return effects_from(pc, from, occupied);
+  }
   if constexpr (R == Rule::madrasi) {
     const auto pc = board.At(from);
     const auto enemy = make_piece(~us, type_of(pc));
@@ -305,7 +314,8 @@ bool DeadSquare(PieceType pt, Color us, Square to) {
   if constexpr (R == Rule::anhoku || R == Rule::taimen) {
     // There is no square in front of the last rank to provide new movement.
     return pt >= PAWN && pt <= KNIGHT && relative_rank(us, rank_of(to)) == RANK_1;
-  } else if constexpr (R == Rule::tenjiku_mate || kRestrictsCapture<R> || kChangesCaptures<R> || R == Rule::madrasi) {
+  } else if constexpr (R == Rule::tenjiku_mate || R == Rule::queen_king || R == Rule::madrasi ||
+                       kRestrictsCapture<R> || kChangesCaptures<R>) {
     const auto rank = relative_rank(us, rank_of(to));
     return (pt == PAWN || pt == LANCE) ? rank == RANK_1 : pt == KNIGHT && rank <= RANK_2;
   }

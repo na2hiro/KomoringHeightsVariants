@@ -13,7 +13,7 @@ MOVEMENT_RULES = (
     "neko", "nekoneko", "yokoneko", "yokonekoneko", "tenkyo", "tenjiku-mate",
 )
 CAPTURE_RULES = ("patrol", "lortap")
-RULES = (*MOVEMENT_RULES, *CAPTURE_RULES, "madrasi", "pwc", "rifle", "andernach")
+RULES = (*MOVEMENT_RULES, *CAPTURE_RULES, "madrasi", "pwc", "rifle", "andernach", "queen-king")
 
 ANNAN_START = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1"
 STANDARD_START = "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1"
@@ -96,6 +96,8 @@ def protocol_tests(engine):
         engine.set_rule(rule)
         start = ANNAN_START if rule == "annan" else STANDARD_START
         assert engine.sfen("position startpos") == start, rule
+        if rule == "queen-king":
+            continue
         if rule == "lortap":
             move, = engine.mate(LORTAP_MATE)
             assert move in LORTAP_MATING_MOVES, move
@@ -161,6 +163,7 @@ def protocol_tests(engine):
     capture_rule_tests(engine)
     madrasi_tests(engine)
     capture_effect_tests(engine)
+    queen_king_tests(engine)
 
     engine.send("setoption name RuleSet value tenkyo", "go mate 1000")
     result, _ = engine.read_until(lambda line: line.startswith("checkmate"))
@@ -178,6 +181,42 @@ def protocol_tests(engine):
     result, _ = engine.read_until(lambda line: line.startswith("bestmove"))
     assert result == "bestmove G*1b", result
     print("USI cases passed", flush=True)
+
+
+def queen_king_tests(engine):
+    engine.set_rule("queen-king")
+    # A friendly pawn blocks the rank. An enemy pawn can be captured but blocks the rest of its diagonal.
+    sfen = "9/9/2p6/9/2P1K4/9/9/9/9 b - 1"
+    moves = engine.moves(sfen)
+    assert {"5e5a", "5e1e", "5e1i", "5e9i", "5e7c"} <= moves
+    assert not {"5e7e", "5e8e", "5e8b", "5e7c+", "5e4c"} & moves
+    assert engine.sfen(f"position sfen {sfen} moves 5e7c") == "9/9/2K6/9/2P6/9/9/9/9 w P 2"
+
+    # The opposing queen controls distant squares, and moving a blocker can expose our own queen.
+    sfen = "4k4/9/9/9/9/9/9/5K3/9 b - 1"
+    moves = engine.moves(sfen)
+    assert "4h4c" in moves and not {"4h4a", "4h4b", "4h5g"} & moves
+    sfen = "4k4/9/9/9/4G4/9/9/4K4/9 b - 1"
+    moves = engine.moves(sfen)
+    assert "5e5d" in moves and "5e4e" not in moves
+    assert engine.query(f"position sfen {sfen} moves 5e4e") == ["info string Illegal Input Move: 5e4e"]
+
+    # A queen can evade a standard mate by sliding beyond the attacked squares.
+    moves, mated = engine.query(f"position sfen {MATE} moves G*1b", "moves", "mated")
+    assert "1a4a" in moves.split() and mated == "0"
+    assert engine.mate("8k/9/9/9/9/9/9/9/1K7 b - 1") == ["nomate"]
+    # With both other rays blocked, the defended gold drop really mates.
+    mate = "7lk/7p1/9/6B2/9/9/9/9/9 b G 1"
+    assert engine.mate(mate) == ["G*1b"]
+    assert engine.query(f"position sfen {mate} moves G*1b", "mated") == ["1"]
+    engine.send(f"position sfen {mate}", "go")
+    result, _ = engine.read_until(lambda line: line.startswith("bestmove"))
+    assert result == "bestmove G*1b", result
+
+    # Only kings have changed, so compulsory promotion and dead-square drops still apply.
+    moves = engine.moves("9/4P4/6N2/9/9/9/9/9/K8 b PLN 1")
+    assert {"5b5a+", "3c2a+"} <= moves
+    assert not {"5b5a", "3c2a", "P*5c", "P*4a", "L*4a", "N*4a", "N*4b"} & moves
 
 
 def tenjiku_mate_tests(engine):
