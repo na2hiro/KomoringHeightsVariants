@@ -586,16 +586,37 @@ def chushogi_tests(engine):
     assert "7c7f" not in engine.moves(senjishi)
     assert "7c7f" in engine.moves(senjishi.replace("w 7e", "w -"))
 
-    # A single royal capture does not finish a position with a surviving prince.
+    # Lishogi records can contain a two-royal capture, but it is not a tsume solution.
     royals = "12/5+ek5/5N6/12/12/12/12/12/12/12/12/K11 b - 1"
     assert engine.query(f"position sfen {royals} moves 7c6b", "mated") == ["0"]
-    assert engine.query(f"position sfen {royals} moves 7c6b7b", "mated") == ["1"]
+    assert engine.query(f"position sfen {royals} moves 7c6b7b", "mated") == ["0"]
     engine.send(f"position sfen {royals}", "go mate 5000 searchmoves 7c6b7b")
-    assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate 7c6b7b"
+    assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate nomate"
+    both_mated = "9p+ek/9pN+O/12/12/12/12/12/12/12/12/12/12 w - 2"
+    assert engine.query(f"position sfen {both_mated}", "mated") == ["1"]
 
     mate_in_one = "10lk/10i1/11G/9B2/12/12/12/12/12/12/12/12 b - 1"
     assert engine.mate(mate_in_one) == ["1c1b"]
-    assert engine.query(f"position sfen {mate_in_one} moves 1c1b", "mated") == ["1"]
+    mated = f"position sfen {mate_in_one} moves 1c1b"
+    assert engine.query(mated, "mated") == ["1"]
+    assert engine.sfen(mated) == "10lk/10iG/12/9B2/12/12/12/12/12/12/12/12 w - 2"
+    assert engine.query(f"{mated} 2b2c 1b1a", "mated") == ["0"]
+    engine.send(f"{mated} 2b2c", "go mate 5000 searchmoves 1b1a")
+    assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate nomate"
+
+    # Capturing one royal can still mate the remaining one.
+    prince_capture = mate_in_one.replace("10i1/", "10i+e/")
+    engine.send(f"position sfen {prince_capture}", "go mate 5000 searchmoves 1c1b")
+    assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate 1c1b"
+    assert engine.query(f"position sfen {prince_capture} moves 1c1b", "mated") == ["1"]
+
+    # A distant prince can be created even though the king cannot escape on its own.
+    prince_escape = mate_in_one.replace("9B2/12/12/12/12/", "9B2/12/12/12/e11/")
+    checked = f"position sfen {prince_escape} moves 1c1b"
+    assert engine.query(checked, "mated") == ["0"]
+    assert "/+e11/" in engine.sfen(f"{checked} 12h12i+")
+    engine.send(f"position sfen {prince_escape}", "go mate 5000 depth 1 searchmoves 1c1b")
+    assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate timeout"
     mate_in_three = "7P3k/12/12/7B2G1/9R2/11i/12/12/12/12/12/12 b - 1"
     engine.send(f"position sfen {mate_in_three}", "go mate 5000 depth 1")
     assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate timeout"

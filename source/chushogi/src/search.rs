@@ -47,9 +47,6 @@ fn can_take_royals(position: &Position, generator: &MoveGenerator) -> bool {
 }
 
 pub(crate) fn mated(root: &Root) -> bool {
-    if root.captured_last_royal {
-        return true;
-    }
     let mut position = root.position.clone();
     let generator = MoveGenerator::new(RULES);
     if !position.is_in_check(&generator) {
@@ -131,11 +128,10 @@ impl Solver<'_> {
                 return Result::Unknown;
             }
             if takes_royals(position, mv, opponent_royals) {
-                return if attack {
-                    Result::Mate(vec![mv])
-                } else {
-                    Result::NoMate
-                };
+                if attack {
+                    continue;
+                }
+                return Result::NoMate;
             }
             if attack && !checks.gives_check(position, &self.generator, mv) {
                 continue;

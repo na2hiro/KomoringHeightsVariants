@@ -78,7 +78,7 @@ go mate 5000
 
 `setoption name USI_Variant value chushogi` で中将棋を指定できます。`position startpos` は中将棋の初期局面です。拡張 SFEN は `盤面 手番 獅子捕獲升 手数` の4欄で、第3欄には直前に非獅子が獅子を取った升、または `-` を置きます。升名は筋が `1`〜`12`、段が `a`〜`l` です。二段手は `6f5e6d` のように始点・経由升・終点を連結します。居食いは `6i5h6i`、成りは手の末尾に `+` を付けます。 `position ... moves` で棋譜を再生し、`d` で現在の SFEN を確認できます。 [Lishogi の SFEN 実装](https://github.com/WandererXII/shogiops/blob/master/src/sfen.ts)・[指し手表記](https://github.com/WandererXII/shogiops/blob/master/src/util.ts)・[USI_Variant の使用箇所](https://github.com/WandererXII/lishogi/blob/master/ui/ceval/src/protocol.ts)
 
-探索では、手番側が攻方として王手を続け、玉方がどう応じても詰む最短手順を返します。玉と太子が両方残っている場合は、次の一手で両方を取れることが王手の条件です。攻方の王駒は省略できます。探索中に同一局面へ戻る変化は逃れとして扱います。 `go mate` で詰手順、`go` で証明できた詰手順の初手を返します。 [普通詰中将棋のルール](https://www.asahi-net.or.jp/~xr9s-ymgc/tume/tumechurule.html)
+探索では、手番側が攻方として王手を続け、玉方がどう応じても詰む最短手順を返します。玉と太子が両方残っている場合は、次の一手で両方を取れることが王手の条件です。玉方が玉の移動、駒取り、太子への成りなどで全王駒の捕獲を防げない局面を詰みとし、王駒が盤上に残る最後の王手で詰手順を終えます。`mated` もこの局面で `1` を返します。Lishogi の対局棋譜は最後の王駒を取る手まで再生できます。攻方の王駒は省略できます。探索中に同一局面へ戻る変化は逃れとして扱います。 `go mate` で詰手順、`go` で証明できた詰手順の初手を返します。 [普通詰中将棋のルール](https://www.asahi-net.or.jp/~xr9s-ymgc/tume/tumechurule.html)
 
 Rust 1.88 以降で、中将棋用の実行ファイルをビルドします。
 
