@@ -1204,7 +1204,7 @@ void USI::loop(int argc, char* argv[])
 		else if (token == "mated") {
 #if defined(USER_ENGINE)
 			if (using_duck()) {
-				cout << (duck_game && duck_game->Current().king_captured) << endl;
+				cout << (duck_game && duck_game->IsMated()) << endl;
 				continue;
 			}
 			if (using_variant()) {

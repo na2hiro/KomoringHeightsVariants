@@ -13,25 +13,59 @@ namespace {
 
 constexpr auto kRule = variant::Rule::duck;
 
+Bitboard CheckingPieces(const variant::Board& board, Color defender, Bitboard occupied) {
+  const auto king = board.King(defender);
+  if (king == SQ_NB) {
+    return ZERO;
+  }
+  Bitboard checkers = ZERO;
+  for (const auto from : variant::PotentialAttackers(board, ~defender, king, occupied)) {
+    if (effects_from(board.At(from), from, occupied) & king) {
+      checkers |= from;
+    }
+  }
+  return checkers;
+}
+
+Bitboard SafeDuckSquares(const variant::Board& board, Color defender) {
+  // With the old duck lifted, the new duck must block every attack on this king.
+  // A step or jump check has no intervening squares.
+  auto safe = ~Bitboard{ZERO};
+  for (const auto from : CheckingPieces(board, defender, board.Occupied())) {
+    safe &= between_bb(from, board.King(defender));
+  }
+  return safe;
+}
+
+bool HasLegalTurn(const State& state);
+
 template <typename F>
-bool Generate(const State& state, const F& visit) {
+bool Generate(const State& state, bool checks_only, const F& visit) {
   const auto us = state.side;
   const auto duck_square = Bitboard(state.duck);
   const auto occupied = state.board.Occupied() | duck_square;
-  const auto targets = ~(state.board.Pieces(us) | duck_square);
+  const auto targets = ~(state.board.Pieces(us) | duck_square | Bitboard(state.board.King(~us)));
   return variant::GeneratePieceMoves<kRule>(state.board, us, occupied, targets, [&](Move move) {
     if (!is_drop(move) && !variant::CanLand<kRule>(state.board, us, move, CaptureEffect::normal)) {
       return false;
     }
     auto next = state;
     next.side = ~us;
-    next.king_captured = to_sq(move) == state.board.King(~us);
     next.board.Play(us, move, CaptureEffect::normal);
-    if (next.king_captured) {
-      return visit(Turn{move, SQ_NB}, next);
+    auto legal_squares = ~(next.board.Occupied() | duck_square) & SafeDuckSquares(next.board, us);
+    if (!legal_squares) {
+      return false;
     }
-    for (const auto to : ~(next.board.Occupied() | duck_square)) {
+    const bool pawn_drop = is_drop(move) && move_dropped_piece(move) == PAWN;
+    const auto checking_squares = checks_only || pawn_drop ? ~SafeDuckSquares(next.board, ~us) : ZERO;
+    if (checks_only) {
+      legal_squares &= checking_squares;
+    }
+    for (const auto to : legal_squares) {
       next.duck = to;
+      if (pawn_drop && (checking_squares & to) && !HasLegalTurn(next)) {
+        continue;
+      }
       if (visit(Turn{move, to}, next)) {
         return true;
       }
@@ -40,28 +74,12 @@ bool Generate(const State& state, const F& visit) {
   });
 }
 
-Move KingCapture(const State& state) {
-  const auto us = state.side;
-  const auto to = state.board.King(~us);
-  if (to == SQ_NB) {
-    return MOVE_NONE;
-  }
-  const auto occupied = state.board.Occupied() | Bitboard(state.duck);
-  for (const auto from : variant::PotentialAttackers(state.board, us, to, occupied)) {
-    const auto pc = state.board.At(from);
-    if (!(effects_from(pc, from, occupied) & to)) {
-      continue;
-    }
-    const auto move = make_move(from, to, pc);
-    if (variant::CanLand<kRule>(state.board, us, move, CaptureEffect::normal)) {
-      return move;
-    }
-    const auto promotion = make_move_promote(from, to, pc);
-    if (variant::CanLand<kRule>(state.board, us, promotion, CaptureEffect::normal)) {
-      return promotion;
-    }
-  }
-  return MOVE_NONE;
+bool HasLegalTurn(const State& state) {
+  return Generate(state, false, [](Turn, const State&) { return true; });
+}
+
+bool InCheck(const State& state, Color defender) {
+  return bool(CheckingPieces(state.board, defender, state.board.Occupied() | Bitboard(state.duck)));
 }
 
 bool SamePosition(const State& lhs, const State& rhs) {
@@ -91,7 +109,7 @@ class Solver {
         deadline_{std::chrono::steady_clock::now() + std::chrono::milliseconds(limits.time_ms)} {}
 
   Result Run() {
-    if (game_.Current().king_captured) {
+    if (game_.Current().board.King(~attacker_) == SQ_NB) {
       return {Outcome::no_win, {}};
     }
     const auto max_depth = limits_.depth > 0 ? std::min(limits_.depth, static_cast<int>(kDepthMax)) : kDepthMax;
@@ -117,25 +135,18 @@ class Solver {
     ++nodes_;
     const auto state = game_.Current();
     const bool attack = state.side == attacker_;
-    if (game_.IsDraw() || state.board.King(~attacker_) == SQ_NB) {
+    if (game_.IsDraw()) {
       return {Outcome::no_win, {}};
     }
-    // A capture ends the game before any duck placement or reply.
-    if (const auto capture = KingCapture(state); capture != MOVE_NONE) {
-      if (!attack) {
-        return {Outcome::no_win, {}};
-      }
-      return {Outcome::win, {{capture, SQ_NB}}};
-    }
 
-    if (depth == 1) {
-      const bool has_turn = Generate(state, [](Turn, const State&) { return true; });
-      return {has_turn ? Outcome::unknown : Outcome::no_win, {}};
+    // Defender nodes always follow a completed checking turn.
+    if (depth == 0) {
+      return {HasLegalTurn(state) ? Outcome::unknown : Outcome::win, {}};
     }
 
     bool unknown = false;
-    Result result{Outcome::no_win, {}};
-    const bool decided = Generate(state, [&](Turn turn, const State& next) {
+    Result result{attack ? Outcome::no_win : Outcome::win, {}};
+    const bool decided = Generate(state, attack, [&](Turn turn, const State& next) {
       if (Stopped()) {
         result = {Outcome::unknown, {}};
         return true;
@@ -154,7 +165,7 @@ class Solver {
         result = {Outcome::no_win, {}};
         return true;
       }
-      if (child.line.size() >= result.line.size()) {
+      if (child.line.size() + 1 > result.line.size()) {
         child.line.insert(child.line.begin(), turn);
         result = std::move(child);
       }
@@ -177,7 +188,7 @@ class Solver {
 }  // namespace
 
 bool Game::IsDraw() const {
-  if (Current().king_captured || history.size() < 7) {
+  if (history.size() < 7) {
     return false;
   }
   int occurrences = 0;
@@ -189,8 +200,12 @@ bool Game::IsDraw() const {
   return false;
 }
 
+bool Game::IsMated() const {
+  return InCheck(Current(), Current().side) && !HasLegalTurn(Current());
+}
+
 bool Game::Play(const std::string& token) {
-  if (Current().king_captured || IsDraw()) {
+  if (IsDraw()) {
     return false;
   }
   const auto at = token.find('@');
@@ -198,17 +213,14 @@ bool Game::Play(const std::string& token) {
   if (piece.size() != 4 && (piece.size() != 5 || piece[4] != '+' || piece[1] == '*')) {
     return false;
   }
-  Square duck_to = SQ_NB;
-  if (at != std::string::npos) {
-    if (token.size() != at + 3 || token[at + 1] < '1' || token[at + 1] > '9' ||
-        token[at + 2] < 'a' || token[at + 2] > 'i') {
-      return false;
-    }
-    duck_to = static_cast<File>(token[at + 1] - '1') | static_cast<Rank>(token[at + 2] - 'a');
+  if (at == std::string::npos || token.size() != at + 3 || token[at + 1] < '1' || token[at + 1] > '9' ||
+      token[at + 2] < 'a' || token[at + 2] > 'i') {
+    return false;
   }
+  const auto duck_to = static_cast<File>(token[at + 1] - '1') | static_cast<Rank>(token[at + 2] - 'a');
   const auto move = USI::to_move16(piece);
   const auto state = Current();
-  return Generate(state, [&](Turn turn, const State& next) {
+  return Generate(state, false, [&](Turn turn, const State& next) {
     if (Move16(turn.piece_move) != move || turn.duck_to != duck_to) {
       return false;
     }
@@ -269,8 +281,8 @@ std::string Game::Sfen() const {
 
 std::vector<Turn> Game::LegalTurns() const {
   std::vector<Turn> moves;
-  if (!Current().king_captured && !IsDraw()) {
-    Generate(Current(), [&](Turn turn, const State&) {
+  if (!IsDraw()) {
+    Generate(Current(), false, [&](Turn turn, const State&) {
       moves.push_back(turn);
       return false;
     });
@@ -312,13 +324,14 @@ std::optional<Game> ReadGame(const std::string& sfen) {
   Position pos;
   StateInfo state;
   pos.set(physical, &state, nullptr, true);
-  return Game{{{variant::Board{pos}, pos.side_to_move(), duck_square}}, pos.game_ply()};
+  const State initial{variant::Board{pos}, pos.side_to_move(), duck_square};
+  if (InCheck(initial, ~initial.side)) {
+    return std::nullopt;
+  }
+  return Game{{initial}, pos.game_ply()};
 }
 
 std::string ToUsi(Turn turn) {
-  if (turn.duck_to == SQ_NB) {
-    return USI::move(turn.piece_move);
-  }
   std::ostringstream out;
   out << turn.piece_move << '@' << turn.duck_to;
   return out.str();

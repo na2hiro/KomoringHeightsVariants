@@ -242,42 +242,64 @@ def duck_tests(engine):
     for invalid in ("8k/9/9/9/4DD3/9/9/9/K8 b - 1", "8k/9/9/9/4+D4/9/9/9/K8 b - 1"):
         assert engine.query(f"position sfen {invalid}") == ["info string Invalid SFEN for RuleSet"]
 
-    # Both kings are threatened. The attacker may ignore that threat and capture immediately.
-    capture = "r7k/9/9/9/4D4/9/9/8R/K8 b - 1"
-    assert engine.mate(capture) in (["1h1a"], ["1h1a+"])
-    assert engine.query(f"position sfen {capture} moves 1h1a", "mated") == ["1"]
-    assert engine.sfen(f"position sfen {capture} moves 1h1a") == "r7R/9/9/9/4D4/9/9/9/K8 w - 2"
-    assert engine.query(f"position sfen {capture} moves 1h1a@2a") == ["info string Illegal Input Move: 1h1a@2a"]
-    assert engine.query(f"position sfen {capture} moves 1h1a 9a9i") == ["info string Illegal Input Move: 9a9i"]
+    # The piece move may leave the king attacked or move it onto an attacked square.
+    # The duck must finish on a square that stops the attack.
+    in_check = "4r3k/9/9/9/9/4K4/9/9/P8 b - 1"
+    moves = engine.moves(in_check)
+    assert {turn for turn in moves if turn.startswith("9i9h")} == {f"9i9h@5{rank}" for rank in "bcde"}
+    assert engine.query(f"position sfen {in_check} moves 9i9h@4d") == ["info string Illegal Input Move: 9i9h@4d"]
+    king_move = "4r3k/9/9/9/9/5K3/9/9/9 b - 1"
+    moves = engine.moves(king_move)
+    assert "4f5f@5e" in moves and "4f5f@4e" not in moves
+
+    # The old duck cannot be left in place to keep a rook line blocked.
+    old_duck = "4r3k/9/9/4D4/9/4K4/9/9/P8 b - 1"
+    assert {turn for turn in engine.moves(old_duck) if turn.startswith("9i9h")} == {
+        f"9i9h@5{rank}" for rank in "bce"
+    }
     assert engine.mate("8k/9/9/9/4D4/9/9/9/9 b - 1") == ["nomate"]
 
-    # The duck removes the king's escape. All replies must leave the knight's capture available.
-    three = "7lk/7n1/9/9/6N2/9/9/9/9 b - 1"
-    defense = engine.query(f"position sfen {three} moves 3e2c@1b", "moves")[0].split()
-    assert {turn.split("@")[0] for turn in defense} == {"2b1d", "2b3d"}
-    mate = engine.mate(three)
-    assert len(mate) == 3 and mate[0] == "3e2c@1b" and mate[1] in defense and mate[2] == "2c1a+", mate
-    assert engine.query(f"position sfen {three} moves {' '.join(mate)}", "mated") == ["1"]
-    engine.send(f"position sfen {three}", "go mate 5000 depth 1")
+    # Jump check cannot be blocked, and the duck covers the only king escape.
+    one = "7lk/7n1/9/9/6N2/9/9/9/9 b - 1"
+    assert engine.mate(one) == ["3e2c@1b"]
+    assert engine.query(f"position sfen {one} moves 3e2c@1b", "moves", "mated") == ["", "1"]
+    assert engine.sfen(f"position sfen {one} moves 3e2c@1b") == "7lk/7nD/7N1/9/9/9/9/9/9 w - 2"
+    assert engine.query(f"position sfen {one} moves 3e2c@1b 2b1d@5e") == ["info string Illegal Input Move: 2b1d@5e"]
+    assert engine.query(f"position sfen {one} moves 3e2c@1b 2c1a+") == ["info string Illegal Input Move: 2c1a+"]
+    assert engine.query(f"position sfen {one} moves 3e2c@5e", "mated") == ["0"]
+    engine.send(f"position sfen {one}", "go mate 5000 nodes 1")
     assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate timeout"
-    engine.send(f"position sfen {three}", "go mate 5000 nodes 1")
-    assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate timeout"
-    engine.send(f"position sfen {three}", "go movetime 5000")
+    engine.send(f"position sfen {one}", "go movetime 5000")
     assert engine.read_until(lambda line: line.startswith("bestmove"))[0] == "bestmove 3e2c@1b"
 
-    # The first turn can also leave the king unattacked. The defender must move the blocking duck.
-    no_check = "7lk/7n1/5R3/9/9/9/9/9/9 b - 1"
-    mate = engine.mate(no_check)
-    assert len(mate) == 3 and mate[0] in ("4c1c@1b", "4c1c+@1b") and mate[2] in ("1c1a", "1c1a+"), mate
-    assert engine.query(f"position sfen {no_check} moves {' '.join(mate)}", "mated") == ["1"]
+    # Putting the duck between rook and king leaves a stalemate, not checkmate.
+    rook = "7lk/7n1/5R3/9/9/9/9/9/9 b - 1"
+    assert engine.query(f"position sfen {rook} moves 4c1c@1b", "moves", "mated") == ["", "0"]
+    moves, mated = engine.query(f"position sfen {rook} moves 4c1c@5e", "moves", "mated")
+    assert "2b1d@1b" in moves.split() and mated == "0"
+
+    # A pawn drop is legal if the king can capture it and screen the supporting bishop with the duck.
+    assert "P*1b@5e" not in engine.moves("7lk/7n1/7G1/9/9/9/9/9/9 b P 1")
+    pawn = "7lk/7n1/9/6B2/9/9/9/9/9 b P 1"
+    assert engine.query(f"position sfen {pawn} moves P*1b@5e", "moves", "mated") == ["1a1b@2c", "0"]
+
+    # The defender screens the rook with the duck. The final move lifts that screen for discovered mate.
+    three = "8k/7lp/9/4D2S1/6R2/9/9/9/9 b G 1"
+    engine.send(f"position sfen {three}", "go mate 5000 depth 1")
+    assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate timeout"
+    mate = engine.mate(three)
+    assert mate == ["3e3a@2c", "1b1c@2a", "2d1c@2c"], mate
+    assert engine.query(f"position sfen {three} moves {mate[0]}", "moves", "mated") == [mate[1], "0"]
+    assert engine.query(f"position sfen {three} moves {' '.join(mate)}", "moves", "mated") == ["", "1"]
 
     cycle = "9i8i@4e 1a2a@5e 8i9i@4e 2a1a@5e"
     position = f"position sfen 8k/9/9/9/4D4/9/9/9/K8 b - 1 moves {' '.join([cycle] * 3)}"
     assert engine.query(position, "moves", "mated") == ["", "0"]
     engine.send("go mate 5000")
     assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate nomate"
-    engine.send("position startpos", "go mate infinite", "stop")
-    assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate timeout"
+    engine.send(f"position sfen {three}", "go mate infinite", "stop")
+    result, _ = engine.read_until(lambda line: line.startswith("checkmate"))
+    assert result in ("checkmate timeout", f"checkmate {' '.join(mate)}"), result
 
 
 def tenjiku_mate_tests(engine):

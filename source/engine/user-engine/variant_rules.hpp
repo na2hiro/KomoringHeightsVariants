@@ -126,9 +126,7 @@ class Board {
     pieces_[us] ^= from;
     if (captured != NO_PIECE) {
       pieces_[~us] ^= to;
-      if (type_of(captured) == KING) {
-        kings_[~us] = SQ_NB;
-      } else if (effect != CaptureEffect::rebirth) {
+      if (effect != CaptureEffect::rebirth) {
         add_hand(hands_[us], raw_type_of(captured));
       }
     }

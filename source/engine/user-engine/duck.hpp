@@ -8,7 +8,6 @@
 
 namespace komori::duck {
 
-// Capturing the king ends the turn immediately, with duck_to == SQ_NB.
 struct Turn {
   Move piece_move;
   Square duck_to;
@@ -18,7 +17,6 @@ struct State {
   variant::Board board;
   Color side;
   Square duck;
-  bool king_captured = false;
 };
 
 struct Game {
@@ -27,6 +25,7 @@ struct Game {
 
   const State& Current() const { return history.back(); }
   bool IsDraw() const;
+  bool IsMated() const;
   bool Play(const std::string& token);
   std::string Sfen() const;
   std::vector<Turn> LegalTurns() const;
