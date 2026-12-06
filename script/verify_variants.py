@@ -22,6 +22,10 @@ LORTAP_MATE = "7gk/9/7P1/9/9/9/9/9/9 b G 1"
 LORTAP_MATING_MOVES = {"G*1b", "2c2b+"}
 CAPTURE_MATE = "7lk/7l1/9/8p/8R/9/9/9/9 b - 1"
 NO_MATE = "8k/9/9/9/9/9/9/9/K8 b - 1"
+CHU_START = (
+    "lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/"
+    "3I4I3/PPPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL b - 1"
+)
 
 
 class Engine:
@@ -527,13 +531,74 @@ def check_oracle(engine, rule, binary, count):
     print(f"{rule}: {len(positions)} positions, {matched} transitions{notes}", flush=True)
 
 
+def chushogi_tests(engine):
+    engine.send("usi")
+    _, options = engine.read_until(lambda line: line == "usiok")
+    assert "option name USI_Variant type combo default chushogi var chushogi" in options
+    engine.send("setoption name USI_Variant value chushogi", "isready")
+    engine.read_until(lambda line: line == "readyok")
+    assert engine.sfen("position startpos") == CHU_START
+    assert len(engine.moves(CHU_START)) == 36
+    assert engine.sfen("position startpos moves 12i12h") == (
+        "lfcsgekgscfl/a1b1txot1b1a/mvrhdqndhrvm/pppppppppppp/3i4i3/12/12/"
+        "P2I4I3/1PPPPPPPPPPP/MVRHDNQDHRVM/A1B1TOXT1B1A/LFCSGKEGSCFL w - 2"
+    )
+    for invalid in (CHU_START.replace("12/12", "13/12"), CHU_START.replace(" - ", " P ")):
+        assert engine.query(f"position sfen {invalid}")[0].startswith("info string invalid chushogi position")
+
+    # Empty lion routes are equivalent to direct jumps, but the given route still has to be legal.
+    lion = "12/12/12/12/12/6+O5/12/12/12/12/12/12 b - 1"
+    assert engine.sfen(f"position sfen {lion} moves 6f5e6d") == engine.sfen(f"position sfen {lion} moves 6f6d")
+    assert engine.sfen(f"position sfen {lion} moves 6f6g6f") == lion.replace("b - 1", "w - 2")
+    for token in ("6f6f", "6f12l6d", "6f5e6d+", "P*10f"):
+        assert engine.query(f"position sfen {lion} moves {token}")[0].startswith(
+            "info string invalid chushogi position"
+        )
+
+    # An igui by a falcon captures the lion on the intermediate square, which stays empty.
+    falcon = "11k/12/12/12/5n6/5+H6/12/12/12/12/12/K11 b - 1"
+    capture = "11k/12/12/12/12/5+H6/12/12/12/12/12/K11 w 7e 2"
+    assert engine.sfen(f"position sfen {falcon} moves 7f7e7f") == capture
+    assert engine.sfen(f"position sfen {capture}") == capture
+    senjishi = "11k/12/5r6/12/12/5N6/12/12/12/12/12/K11 w 7e 2"
+    assert "7c7f" not in engine.moves(senjishi)
+    assert "7c7f" in engine.moves(senjishi.replace("w 7e", "w -"))
+
+    # A single royal capture does not finish a position with a surviving prince.
+    royals = "12/5+ek5/5N6/12/12/12/12/12/12/12/12/K11 b - 1"
+    assert engine.query(f"position sfen {royals} moves 7c6b", "mated") == ["0"]
+    assert engine.query(f"position sfen {royals} moves 7c6b7b", "mated") == ["1"]
+    engine.send(f"position sfen {royals}", "go mate 5000 searchmoves 7c6b7b")
+    assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate 7c6b7b"
+
+    mate_in_one = "10lk/10i1/11G/9B2/12/12/12/12/12/12/12/12 b - 1"
+    assert engine.mate(mate_in_one) == ["1c1b"]
+    assert engine.query(f"position sfen {mate_in_one} moves 1c1b", "mated") == ["1"]
+    mate_in_three = "7P3k/12/12/7B2G1/9R2/11i/12/12/12/12/12/12 b - 1"
+    engine.send(f"position sfen {mate_in_three}", "go mate 5000 depth 1")
+    assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate timeout"
+    line = engine.mate(mate_in_three)
+    assert len(line) == 3
+    assert engine.query(f"position sfen {mate_in_three} moves {' '.join(line)}", "mated") == ["1"]
+    engine.send(f"position sfen {mate_in_one}", "go depth 1")
+    assert engine.read_until(lambda line: line.startswith("bestmove"))[0] == "bestmove 1c1b"
+    assert engine.mate(CHU_START) == ["nomate"]
+    engine.send(f"position sfen {mate_in_one}", "go infinite", "stop")
+    assert engine.read_until(lambda line: line.startswith("bestmove"))[0] in ("bestmove resign", "bestmove 1c1b")
+    print("Chushogi USI cases passed", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("engine", type=Path)
     parser.add_argument("--oracle-dir", type=Path, help="directory of rule_oracle binaries named after each rule")
     parser.add_argument("--positions", type=int, default=256)
+    parser.add_argument("--chushogi", action="store_true", help="test the dedicated chushogi build")
     args = parser.parse_args()
     with Engine(args.engine) as engine:
+        if args.chushogi:
+            chushogi_tests(engine)
+            return
         protocol_tests(engine)
         if args.oracle_dir:
             for rule in MOVEMENT_RULES:
