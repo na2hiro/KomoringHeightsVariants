@@ -7,7 +7,7 @@
 #include "testcmd/unit_test.h"
 #if defined(USER_ENGINE)
 #include <charconv>
-#include "engine/user-engine/duck.hpp"
+#include "engine/user-engine/variant_game.hpp"
 #include "engine/user-engine/variant_usi.hpp"
 #endif
 
@@ -18,13 +18,22 @@ using namespace std;
 
 #if defined(USER_ENGINE)
 namespace variant_usi = komori::variant;
-namespace duck_usi = komori::duck;
 namespace {
 bool variant_position_valid = false;
-std::optional<duck_usi::Game> duck_game;
+std::optional<variant_usi::Game> variant_game;
 
 bool using_variant() { return variant_usi::ActiveRule() != variant_usi::Rule::standard; }
-bool using_duck() { return variant_usi::ActiveRule() == variant_usi::Rule::duck; }
+bool using_own_board() { return variant_usi::UsesOwnBoard(variant_usi::ActiveRule()); }
+
+std::optional<variant_usi::Game> read_variant_game(const std::string& sfen) {
+	if (variant_usi::ActiveRule() == variant_usi::Rule::mini_3d) {
+		if (auto game = komori::mini3d::ReadGame(sfen))
+			return variant_usi::Game{std::move(*game)};
+	} else if (auto game = komori::duck::ReadGame(sfen)) {
+		return variant_usi::Game{std::move(*game)};
+	}
+	return std::nullopt;
+}
 
 template <typename T>
 bool read_nonnegative(istream& in, T& value) {
@@ -35,7 +44,7 @@ bool read_nonnegative(istream& in, T& value) {
 	return parsed.ec == std::errc{} && parsed.ptr == token.data() + token.size() && value >= 0;
 }
 
-bool read_duck_limits(istringstream& in, duck_usi::Limits& limits) {
+bool read_variant_limits(istringstream& in, komori::variant_mate::Limits& limits) {
 	limits.time_ms = 1000;
 	limits.depth = Options.count("DepthLimit") ? (int)Options["DepthLimit"] : 0;
 	limits.nodes = Options.count("NodesLimit") ? (u64)Options["NodesLimit"] : 0;
@@ -382,7 +391,7 @@ u64 eval_sum;
 void is_ready(bool skipCorruptCheck)
 {
 #if defined(USER_ENGINE)
-	if (variant_usi::RuleChangePending() || using_duck())
+	if (variant_usi::RuleChangePending() || using_own_board())
 		Threads.stop = true;
 #endif
 	// EvalDirにある"eval_options.txt"を読み込む。
@@ -529,9 +538,9 @@ void is_ready_cmd(Position& pos, StateListPtr& states)
 	// 新しく渡す局面なので古いものは捨てて新しいものを作る。
 	states = StateListPtr(new StateList(1));
 #if defined(USER_ENGINE)
-	duck_game.reset();
-	if (using_duck()) {
-		duck_game = duck_usi::ReadGame(SFEN_HIRATE);
+	variant_game.reset();
+	if (using_own_board()) {
+		variant_game = read_variant_game(variant_usi::Startpos(variant_usi::ActiveRule()));
 		pos.set_hirate(&states->back(), Threads.main());
 		variant_position_valid = false;
 	} else if (using_variant()) {
@@ -584,8 +593,8 @@ void position_cmd(Position& pos, istringstream& is , StateListPtr& states)
 #if defined(USER_ENGINE)
 			if (using_variant() && token != "moves") {
 				variant_position_valid = false;
-				if (using_duck())
-					duck_game.reset();
+				if (using_own_board())
+					variant_game.reset();
 				sync_cout << "info string Expected moves after startpos" << sync_endl;
 				return;
 			}
@@ -604,15 +613,15 @@ void position_cmd(Position& pos, istringstream& is , StateListPtr& states)
 
 	// 新しく渡す局面なので古いものは捨てて新しいものを作る。
 #if defined(USER_ENGINE)
-	if (using_duck()) {
-		duck_game = duck_usi::ReadGame(sfen);
-		if (!duck_game) {
+	if (using_own_board()) {
+		variant_game = read_variant_game(sfen);
+		if (!variant_game) {
 			sync_cout << "info string Invalid SFEN for RuleSet" << sync_endl;
 			return;
 		}
 		while (is >> token) {
-			if (!duck_game->Play(token)) {
-				duck_game.reset();
+			if (!std::visit([&](auto& game) { return game.Play(token); }, *variant_game)) {
+				variant_game.reset();
 				sync_cout << "info string Illegal Input Move: " << token << sync_endl;
 				return;
 			}
@@ -737,21 +746,21 @@ void go_cmd(const Position& pos, istringstream& is , StateListPtr& states , bool
 	}
 
 #if defined(USER_ENGINE)
-	if (variant_usi::RuleChangePending() || (using_duck() ? !duck_game : using_variant() && !variant_position_valid)) {
+	if (variant_usi::RuleChangePending() || (using_own_board() ? !variant_game : using_variant() && !variant_position_valid)) {
 		std::string mode;
 		is >> mode;
 		sync_cout << "info string Send isready and a valid position for RuleSet" << sync_endl;
 		sync_cout << (mode == "mate" ? "checkmate timeout" : "bestmove resign") << sync_endl;
 		return;
 	}
-	if (using_duck()) {
-		duck_usi::Limits limits;
-		if (!read_duck_limits(is, limits)) {
-			sync_cout << "info string Invalid go arguments for duck" << sync_endl;
+	if (using_own_board()) {
+		komori::variant_mate::Limits limits;
+		if (!read_variant_limits(is, limits)) {
+			sync_cout << "info string Invalid go arguments for RuleSet" << sync_endl;
 			sync_cout << (limits.mate ? "checkmate timeout" : "bestmove resign") << sync_endl;
 			return;
 		}
-		duck_usi::StartSearch(*duck_game, limits);
+		variant_usi::StartSearch(*variant_game, limits);
 		return;
 	}
 #endif
@@ -1039,7 +1048,7 @@ void USI::loop(int argc, char* argv[])
 		} else if (token == "ponderhit")
 		{
 #if defined(USER_ENGINE)
-			if (using_duck())
+			if (using_own_board())
 				continue;
 #endif
 			if (Options["Stochastic_Ponder"])
@@ -1112,9 +1121,9 @@ void USI::loop(int argc, char* argv[])
 		// 現在の局面を表示する。(デバッグ用)
 		else if (token == "d") {
 #if defined(USER_ENGINE)
-			if (using_duck()) {
-				if (duck_game)
-					sync_cout << "sfen " << duck_game->Sfen() << sync_endl;
+			if (using_own_board()) {
+				if (variant_game)
+					sync_cout << "sfen " << std::visit([](const auto& game) { return game.Sfen(); }, *variant_game) << sync_endl;
 				continue;
 			}
 #endif
@@ -1169,11 +1178,13 @@ void USI::loop(int argc, char* argv[])
 		// この局面での指し手をすべて出力
 		else if (token == "moves") {
 #if defined(USER_ENGINE)
-			if (using_duck()) {
+			if (using_own_board()) {
 				std::ostringstream out;
-				if (duck_game)
-					for (const auto turn : duck_game->LegalTurns())
-						out << duck_usi::ToUsi(turn) << ' ';
+				if (variant_game)
+					std::visit([&](const auto& game) {
+						for (const auto turn : game.LegalTurns())
+							out << ToUsi(turn) << ' ';
+					}, *variant_game);
 				sync_cout << out.str() << sync_endl;
 				continue;
 			}
@@ -1194,8 +1205,8 @@ void USI::loop(int argc, char* argv[])
 		else if (token == "side") {
 			auto side = pos.side_to_move();
 #if defined(USER_ENGINE)
-			if (using_duck() && duck_game)
-				side = duck_game->Current().side;
+			if (using_own_board() && variant_game)
+				side = std::visit([](const auto& game) { return game.Current().side; }, *variant_game);
 #endif
 			cout << (side == BLACK ? "black" : "white") << endl;
 		}
@@ -1203,8 +1214,8 @@ void USI::loop(int argc, char* argv[])
 		// この局面が詰んでいるかの判定
 		else if (token == "mated") {
 #if defined(USER_ENGINE)
-			if (using_duck()) {
-				cout << (duck_game && duck_game->IsMated()) << endl;
+			if (using_own_board()) {
+				cout << (variant_game && std::visit([](const auto& game) { return game.IsMated(); }, *variant_game)) << endl;
 				continue;
 			}
 			if (using_variant()) {

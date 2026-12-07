@@ -1,7 +1,5 @@
 #include "duck.hpp"
 
-#include <algorithm>
-#include <chrono>
 #include <sstream>
 
 #include "../../usi.h"
@@ -98,92 +96,6 @@ bool SamePosition(const State& lhs, const State& rhs) {
   }
   return true;
 }
-
-class Solver {
- public:
-  Solver(Game game, const Limits& limits, const std::atomic_bool& stop)
-      : game_{std::move(game)},
-        attacker_{game_.Current().side},
-        limits_{limits},
-        stop_{stop},
-        deadline_{std::chrono::steady_clock::now() + std::chrono::milliseconds(limits.time_ms)} {}
-
-  Result Run() {
-    if (game_.Current().board.King(~attacker_) == SQ_NB) {
-      return {Outcome::no_win, {}};
-    }
-    const auto max_depth = limits_.depth > 0 ? std::min(limits_.depth, static_cast<int>(kDepthMax)) : kDepthMax;
-    for (int depth = 1; depth <= max_depth && !Stopped(); depth += 2) {
-      auto result = Search(depth);
-      if (result.outcome != Outcome::unknown) {
-        return result;
-      }
-    }
-    return {Outcome::unknown, {}};
-  }
-
- private:
-  bool Stopped() const {
-    return stop_.load(std::memory_order_relaxed) || (limits_.nodes && nodes_ >= limits_.nodes) ||
-           (limits_.time_ms > 0 && std::chrono::steady_clock::now() >= deadline_);
-  }
-
-  Result Search(int depth) {
-    if (Stopped()) {
-      return {Outcome::unknown, {}};
-    }
-    ++nodes_;
-    const auto state = game_.Current();
-    const bool attack = state.side == attacker_;
-    if (game_.IsDraw()) {
-      return {Outcome::no_win, {}};
-    }
-
-    // Defender nodes always follow a completed checking turn.
-    if (depth == 0) {
-      return {HasLegalTurn(state) ? Outcome::unknown : Outcome::win, {}};
-    }
-
-    bool unknown = false;
-    Result result{attack ? Outcome::no_win : Outcome::win, {}};
-    const bool decided = Generate(state, attack, [&](Turn turn, const State& next) {
-      if (Stopped()) {
-        result = {Outcome::unknown, {}};
-        return true;
-      }
-      game_.history.push_back(next);
-      auto child = Search(depth - 1);
-      game_.history.pop_back();
-      if (child.outcome == Outcome::unknown) {
-        unknown = true;
-        return false;
-      }
-      if (child.outcome == Outcome::no_win) {
-        if (attack) {
-          return false;
-        }
-        result = {Outcome::no_win, {}};
-        return true;
-      }
-      if (child.line.size() + 1 > result.line.size()) {
-        child.line.insert(child.line.begin(), turn);
-        result = std::move(child);
-      }
-      return attack;
-    });
-    if (!decided && unknown) {
-      return {Outcome::unknown, {}};
-    }
-    return result;
-  }
-
-  Game game_;
-  Color attacker_;
-  Limits limits_;
-  const std::atomic_bool& stop_;
-  std::chrono::steady_clock::time_point deadline_;
-  std::uint64_t nodes_ = 0;
-};
 
 }  // namespace
 
@@ -337,8 +249,14 @@ std::string ToUsi(Turn turn) {
   return out.str();
 }
 
-Result Solve(Game game, const Limits& limits, const std::atomic_bool& stop) {
-  return Solver{std::move(game), limits, stop}.Run();
+variant_mate::Result<Turn> Solve(Game game, const variant_mate::Limits& limits, const std::atomic_bool& stop) {
+  if (game.Current().board.King(~game.Current().side) == SQ_NB) {
+    return {variant_mate::Outcome::no_win, {}};
+  }
+  const auto generate = [](const State& state, bool checks, const auto& visit) {
+    return Generate(state, checks, visit);
+  };
+  return variant_mate::Solver<Game, Turn, decltype(generate)>{std::move(game), limits, stop, generate}.Run();
 }
 
 }  // namespace komori::duck

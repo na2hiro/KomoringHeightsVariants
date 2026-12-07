@@ -452,6 +452,7 @@ endif
 ifeq ($(YANEURAOU_EDITION),USER_ENGINE)
 	SOURCES += \
 		engine/user-engine/duck.cpp \
+		engine/user-engine/mini3d.cpp \
     engine/user-engine/initial_estimation.cpp \
 		engine/user-engine/komoring_heights.cpp \
 		engine/user-engine/user-search.cpp

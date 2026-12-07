@@ -35,7 +35,10 @@ enum class Rule {
   andernach = 1003,
   queen_king = 147,
   duck = 171,
+  mini_3d = 170,
 };
+
+inline constexpr bool UsesOwnBoard(Rule rule) { return rule == Rule::duck || rule == Rule::mini_3d; }
 
 struct RuleInfo {
   Rule rule;
@@ -55,9 +58,14 @@ inline constexpr std::array kRules{
     RuleInfo{Rule::rifle, "rifle"},       RuleInfo{Rule::andernach, "andernach"},
     RuleInfo{Rule::queen_king, "queen-king"},
     RuleInfo{Rule::duck, "duck"},
+    RuleInfo{Rule::mini_3d, "mini-3d"},
 };
 
 inline constexpr char kAnnanStartpos[] = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1";
+
+inline constexpr char kMini3dStartpos[] =
+    "1n1l1/1p1p1/5/1P1P1/1L1N1:g3s/p3p/5/P3P/G3S:1rkb1/2p2/5/2P2/1BKR1:"
+    "s3g/p3p/5/P3P/S3G:1n1l1/1p1p1/5/1P1P1/1L1N1 b - 1";
 
 #ifdef KOMORI_FIXED_RULE
 inline constexpr Rule kDefaultRule = Rule::KOMORI_FIXED_RULE;
@@ -66,6 +74,9 @@ inline constexpr Rule kDefaultRule = Rule::standard;
 #endif
 
 inline const char* Startpos(Rule rule) {
+  if (rule == Rule::mini_3d) {
+    return kMini3dStartpos;
+  }
   return rule == Rule::annan ? kAnnanStartpos : SFEN_HIRATE.c_str();
 }
 

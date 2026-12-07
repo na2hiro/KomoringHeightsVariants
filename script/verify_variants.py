@@ -13,10 +13,14 @@ MOVEMENT_RULES = (
     "neko", "nekoneko", "yokoneko", "yokonekoneko", "tenkyo", "tenjiku-mate",
 )
 CAPTURE_RULES = ("patrol", "lortap")
-RULES = (*MOVEMENT_RULES, *CAPTURE_RULES, "madrasi", "pwc", "rifle", "andernach", "queen-king", "duck")
+RULES = (*MOVEMENT_RULES, *CAPTURE_RULES, "madrasi", "pwc", "rifle", "andernach", "queen-king", "duck", "mini-3d")
 
 ANNAN_START = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1"
 STANDARD_START = "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1"
+MINI_3D_START = (
+    "1n1l1/1p1p1/5/1P1P1/1L1N1:g3s/p3p/5/P3P/G3S:1rkb1/2p2/5/2P2/1BKR1:"
+    "s3g/p3p/5/P3P/S3G:1n1l1/1p1p1/5/1P1P1/1L1N1 b - 1"
+)
 MATE = "8k/9/9/6B2/9/9/9/9/9 b G 1"
 LORTAP_MATE = "7gk/9/7P1/9/9/9/9/9/9 b G 1"
 LORTAP_MATING_MOVES = {"G*1b", "2c2b+"}
@@ -98,6 +102,8 @@ def protocol_tests(engine):
 
     for rule in (*RULES, "standard", "annan"):
         engine.set_rule(rule)
+        if rule == "mini-3d":
+            continue
         start = ANNAN_START if rule == "annan" else STANDARD_START
         assert engine.sfen("position startpos") == start, rule
         if rule in ("queen-king", "duck"):
@@ -169,6 +175,7 @@ def protocol_tests(engine):
     capture_effect_tests(engine)
     queen_king_tests(engine)
     duck_tests(engine)
+    mini_3d_tests(engine)
 
     engine.send("setoption name RuleSet value tenkyo", "go mate 1000")
     result, _ = engine.read_until(lambda line: line.startswith("checkmate"))
@@ -300,6 +307,73 @@ def duck_tests(engine):
     engine.send(f"position sfen {three}", "go mate infinite", "stop")
     result, _ = engine.read_until(lambda line: line.startswith("checkmate"))
     assert result in ("checkmate timeout", f"checkmate {' '.join(mate)}"), result
+
+
+def mini_3d_sfen(pieces, side="b", hands="-", ply=1):
+    layers = []
+    for layer in "12345":
+        ranks = []
+        for rank in "abcde":
+            row = "".join(pieces.get(file + rank + layer, "_") for file in "54321")
+            ranks.append(re.sub(r"_+", lambda empty: str(len(empty[0])), row))
+        layers.append("/".join(ranks))
+    return f"{':'.join(layers)} {side} {hands} {ply}"
+
+
+def mini_3d_tests(engine):
+    engine.set_rule("mini-3d")
+    assert engine.sfen("position startpos") == MINI_3D_START
+    opening = engine.moves(MINI_3D_START)
+    assert len(opening) == 72
+    assert sum(
+        len(engine.query(f"position startpos moves {move}", "moves")[0].split()) for move in opening
+    ) == 4889
+
+    # The bishop's blocking faces depend on the direction of travel.
+    pieces = {"5e5": "K", "1a1": "B", "2b3": "P"}
+    assert "1a14d3" in engine.moves(mini_3d_sfen(pieces))
+    assert "4d31a1" not in engine.moves(mini_3d_sfen({"5e5": "K", "4d3": "B", "2b3": "P"}))
+    pieces["2b2"] = pieces.pop("2b3")
+    assert "1a14d3" not in engine.moves(mini_3d_sfen(pieces))
+
+    pieces = {"5e5": "K", "1a1": "R", "1b1": "P"}
+    assert "1a12b1" not in engine.moves(mini_3d_sfen(pieces))
+    pieces["1a1"] = "+R"
+    assert "1a12b1" in engine.moves(mini_3d_sfen(pieces))
+
+    # Promotion uses the local rank, and the knight's jump changes both file and layer.
+    sfen = mini_3d_sfen({"5e5": "K", "3c3": "N", "3d3": "P"}, hands="PN")
+    moves = engine.moves(sfen)
+    assert {"3c34a4+", "3c32a2+", "P*3b2", "N*5c4"} <= moves
+    assert not {"3c34a4", "3c34a3+", "P*3b3", "P*1a1", "N*5b4"} & moves
+    assert engine.query(f"position sfen {sfen} moves 3c34a4") == ["info string Illegal Input Move: 3c34a4"]
+    sfen = mini_3d_sfen({"5e5": "K", "2c2": "R", "2c4": "+s"})
+    assert engine.sfen(f"position sfen {sfen} moves 2c22c4") == mini_3d_sfen(
+        {"5e5": "K", "2c4": "R"}, "w", "S", 2
+    )
+
+    pieces = {"1a1": "k", "2c2": "B"}
+    sfen = mini_3d_sfen(pieces, hands="G")
+    mate = engine.mate(sfen)
+    assert len(mate) == 1, mate
+    assert engine.query(f"position sfen {sfen} moves {mate[0]}", "mated") == ["1"]
+    engine.send(f"position sfen {sfen}", "go")
+    assert engine.read_until(lambda line: line.startswith("bestmove"))[0] == f"bestmove {mate[0]}"
+    three = mini_3d_sfen({"1a1": "k", "2d2": "G", "2d1": "B", "3a1": "n", "3d3": "p"}, hands="G")
+    engine.send(f"position sfen {three}", "go mate 5000 depth 1")
+    assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate timeout"
+    mate = engine.mate(three)
+    assert len(mate) == 3 and engine.query(f"position sfen {three} moves {' '.join(mate)}", "mated") == ["1"]
+    assert engine.mate(mini_3d_sfen({"1a1": "k", "5e5": "K"})) == ["nomate"]
+    pieces.update({"2c2": "+B", "1a2": "n", "2a1": "n", "2a2": "n", "1b2": "p", "2b1": "p", "2b2": "p"})
+    assert "P*1b1" not in engine.moves(mini_3d_sfen(pieces, hands="P"))
+    del pieces["2a1"]
+    assert "P*1b1" in engine.moves(mini_3d_sfen(pieces, hands="P"))
+
+    assert engine.query(f"position sfen {MINI_3D_START.replace(':', '/', 1)}") == [
+        "info string Invalid SFEN for RuleSet"
+    ]
+    assert engine.query("position startpos moves 7g7f") == ["info string Illegal Input Move: 7g7f"]
 
 
 def tenjiku_mate_tests(engine):

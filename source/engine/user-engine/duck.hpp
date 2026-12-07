@@ -1,9 +1,7 @@
 #ifndef KOMORI_DUCK_HPP_
 #define KOMORI_DUCK_HPP_
 
-#include <atomic>
-#include <cstdint>
-
+#include "variant_mate.hpp"
 #include "variant_rules.hpp"
 
 namespace komori::duck {
@@ -34,22 +32,7 @@ struct Game {
 std::optional<Game> ReadGame(const std::string& sfen);
 std::string ToUsi(Turn turn);
 
-struct Limits {
-  bool mate = false;
-  int time_ms = 0;
-  int depth = 0;
-  std::uint64_t nodes = 0;
-};
-
-enum class Outcome { win, no_win, unknown };
-
-struct Result {
-  Outcome outcome;
-  std::vector<Turn> line;
-};
-
-Result Solve(Game game, const Limits& limits, const std::atomic_bool& stop);
-void StartSearch(const Game& game, const Limits& limits);
+variant_mate::Result<Turn> Solve(Game game, const variant_mate::Limits& limits, const std::atomic_bool& stop);
 
 }  // namespace komori::duck
 

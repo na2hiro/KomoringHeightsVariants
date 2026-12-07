@@ -72,6 +72,24 @@ go mate 5000
 
 この例は `3e2c@1b` までの１手詰です。桂の王手はアヒルで遮れず、１二への逃げ道はアヒルが塞いでいます。`go mate` は、玉方が最も長く持ちこたえる応手を含めた最短の詰手順を `checkmate` で返します。不詰と確定した場合は `checkmate nomate`、探索制限で決着が付かなかった場合は `checkmate timeout` を返します。`go mate infinite`、`stop`、任意の `depth`・`nodes` 制限を使えます。`go` または `go movetime <ミリ秒>` は、証明できた手順の初手を `bestmove` で返します。
 
+## 三次元5五将棋
+
+三次元5五将棋（5五V将棋、ID 170）は、5×5×5の盤に40枚を配置するルールです。飛車が進める長方形と角が進める斜面では、途中の駒が利きを遮ります。成りはどの層でも相手側の最奥1段が対象です。二歩は同じ筋・同じ層で判定します。`go mate` は王手を続け、最後の王手で玉方に合法な応手がなくなる最短手順を返します。片玉の詰将棋では攻方の玉を省略できます。 [将棋ったーのルール](https://shogitter.com/rule/%E4%B8%89%E6%AC%A1%E5%85%835%E4%BA%94%E5%B0%86%E6%A3%8B)・[駒の動き](https://shogitter.com/rule/%E4%B8%89%E6%AC%A1%E5%85%835%E4%BA%94%E5%B0%86%E6%A3%8B/koma)
+
+固定版は `RULESET=mini-3d` でビルドし、切り替え版では `setoption name RuleSet value mini-3d` で選びます。`position startpos` は将棋ったーの標準初期配置です。
+
+局面入力では、SFEN の盤面欄に層 I〜V を順に並べて `:` で区切ります。各層は `/` で区切った5段で、各段の駒は5筋から1筋へ並べます。盤面に続く手番・持駒・手数は通常の SFEN と同じです。指し手は筋 `1`〜`5`、段 `a`〜`e`、層 `1`〜`5` の3文字を1升とし、`2c22c4` は2三IIから2三IVへの移動です。成りは `3c34a4+`、駒打ちは `G*1b1` のように指定します。
+
+```text
+usi
+setoption name RuleSet value mini-3d
+isready
+position sfen 4k/5/5/5/5:5/5/3B1/5/5:5/5/5/5/5:5/5/5/5/5:5/5/5/5/5 b G 1
+go mate 1000
+```
+
+この例は `checkmate G*1b1` を返します。
+
 ## 詰中将棋
 
 中将棋固定版は、12×12盤、取り捨て、出自を区別した成駒を含む39種、獅子・角鷹・飛鷲の二段手、居食い、じっと、先獅子を扱います。駒の動きと成りには `minase-core` の Lishogi 用設定を使います。 [Lishogi の中将棋ルール](https://lishogi.org/variant/chushogi)
