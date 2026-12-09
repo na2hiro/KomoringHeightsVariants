@@ -173,7 +173,7 @@ ifneq ($(RULESET),standard)
 RULESET_SUFFIX = -$(RULESET)
 endif
 ifneq ($(RULESET),all)
-CPPFLAGS += -DKOMORI_FIXED_RULE=$(RULESET)
+CPPFLAGS += -DKOMORI_FIXED_RULE=$(subst -,_,$(RULESET))
 endif
 endif
 ifeq ($(OS),Windows_NT)
@@ -451,6 +451,8 @@ endif
 
 ifeq ($(YANEURAOU_EDITION),USER_ENGINE)
 	SOURCES += \
+		engine/user-engine/duck.cpp \
+		engine/user-engine/mini3d.cpp \
     engine/user-engine/initial_estimation.cpp \
 		engine/user-engine/komoring_heights.cpp \
 		engine/user-engine/user-search.cpp
@@ -560,8 +562,17 @@ DEPENDS  = $(OBJECTS:.o=.d)
 all: clean $(TARGET)
 .PHONY : all normal evallearn tournament prof profgen profuse pgo clean
 
+ifeq ($(YANEURAOU_EDITION)/$(RULESET),USER_ENGINE/chushogi)
+CARGO ?= cargo
+CHUSHOGI_EXE = komoring-heights-chushogi$(suffix $(filter %.exe,$(TARGET)))
+CHUSHOGI_PROFILE = $(if $(filter OFF,$(DEBUG)),release,debug)
+$(TARGET): chushogi/Cargo.toml chushogi/Cargo.lock $(wildcard chushogi/src/*.rs)
+	$(CARGO) build --manifest-path chushogi/Cargo.toml --target-dir $(OBJDIR) --profile $(CHUSHOGI_PROFILE) --locked
+	cp $(OBJDIR)/$(CHUSHOGI_PROFILE)/$(CHUSHOGI_EXE) $@
+else
 $(TARGET): $(OBJECTS) $(LIBS)
 	$(COMPILER) -o $@ $^ $(CPPFLAGS) $(LDFLAGS)
+endif
 
 $(OBJDIR)/%.o: %.cpp
 	@[ -d $(dir $@) ] || mkdir -p $(dir $@)

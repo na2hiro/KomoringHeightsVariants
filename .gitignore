@@ -277,3 +277,8 @@ comments.md
 compile_commands.json
 .cache/
 /script/__pycache__/
+/source/chushogi/target/
+
+output
+output-2/
+output-opus55/
