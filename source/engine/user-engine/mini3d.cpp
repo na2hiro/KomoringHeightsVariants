@@ -439,7 +439,7 @@ variant_mate::Result<Turn> Solve(Game game, const variant_mate::Limits& limits, 
   if (game.Current().kings[~game.Current().side] == kSquares) {
     return {variant_mate::Outcome::no_win, {}};
   }
-  const auto generate = [](const State& state, bool checks, const auto& visit) {
+  const auto generate = [](const Game&, const State& state, bool checks, const auto& visit) {
     return Generate(state, checks, visit);
   };
   return variant_mate::Solver<Game, Turn, decltype(generate)>{std::move(game), limits, stop, generate}.Run();

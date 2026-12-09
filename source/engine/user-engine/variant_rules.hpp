@@ -34,13 +34,14 @@ enum class Rule {
   rifle = 1002,
   andernach = 1003,
   queen_king = 147,
+  shogi_vs_go = 104,
   shogi_vs_chess = 167,
   duck = 171,
   mini_3d = 170,
 };
 
 inline constexpr bool UsesOwnBoard(Rule rule) {
-  return rule == Rule::duck || rule == Rule::mini_3d || rule == Rule::shogi_vs_chess;
+  return rule == Rule::duck || rule == Rule::mini_3d || rule == Rule::shogi_vs_chess || rule == Rule::shogi_vs_go;
 }
 
 struct RuleInfo {
@@ -63,6 +64,7 @@ inline constexpr std::array kRules{
     RuleInfo{Rule::duck, "duck"},
     RuleInfo{Rule::mini_3d, "mini-3d"},
     RuleInfo{Rule::shogi_vs_chess, "shogi-vs-chess"},
+    RuleInfo{Rule::shogi_vs_go, "shogi-vs-go"},
 };
 
 inline constexpr char kAnnanStartpos[] = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1";
@@ -73,6 +75,9 @@ inline constexpr char kMini3dStartpos[] =
 
 inline constexpr char kShogiVsChessStartpos[] =
     "tjequejt1/cccccccc1/9/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1";
+
+inline constexpr char kShogiVsGoStartpos[] =
+    "ooookoooo/1o5o1/ooooooooo/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1";
 
 #ifdef KOMORI_FIXED_RULE
 inline constexpr Rule kDefaultRule = Rule::KOMORI_FIXED_RULE;
@@ -86,6 +91,9 @@ inline const char* Startpos(Rule rule) {
   }
   if (rule == Rule::shogi_vs_chess) {
     return kShogiVsChessStartpos;
+  }
+  if (rule == Rule::shogi_vs_go) {
+    return kShogiVsGoStartpos;
   }
   return rule == Rule::annan ? kAnnanStartpos : SFEN_HIRATE.c_str();
 }
@@ -134,6 +142,13 @@ class Board {
   Bitboard Pieces(Color c) const { return pieces_[c]; }
   Bitboard Occupied() const { return pieces_[BLACK] | pieces_[WHITE]; }
 
+  void Capture(Color us, Square sq) {
+    const auto captured = Remove(sq);
+    if (type_of(captured) != KING) {
+      add_hand(hands_[us], raw_type_of(captured));
+    }
+  }
+
   void Play(Color us, Move move, CaptureEffect effect) {
     const auto to = to_sq(move);
     const auto mover = static_cast<Piece>(move >> 16);
@@ -144,11 +159,12 @@ class Board {
     }
     const auto from = from_sq(move);
     const auto captured = board_[to];
-    pieces_[us] ^= from;
+    Remove(from);
     if (captured != NO_PIECE) {
-      pieces_[~us] ^= to;
-      if (effect != CaptureEffect::rebirth) {
-        add_hand(hands_[us], raw_type_of(captured));
+      if (effect == CaptureEffect::rebirth) {
+        Remove(to);
+      } else {
+        Capture(us, to);
       }
     }
     const auto placement = capture_placement(effect, mover, captured);
@@ -157,6 +173,17 @@ class Board {
   }
 
  private:
+  Piece Remove(Square sq) {
+    const auto pc = board_[sq];
+    const auto owner = color_of(pc);
+    pieces_[owner] ^= sq;
+    if (type_of(pc) == KING) {
+      kings_[owner] = SQ_NB;
+    }
+    board_[sq] = NO_PIECE;
+    return pc;
+  }
+
   void Place(Square sq, Piece pc) {
     board_[sq] = pc;
     if (pc != NO_PIECE) {
@@ -338,7 +365,8 @@ bool DeadSquare(PieceType pt, Color us, Square to) {
     // There is no square in front of the last rank to provide new movement.
     return pt >= PAWN && pt <= KNIGHT && relative_rank(us, rank_of(to)) == RANK_1;
   } else if constexpr (R == Rule::tenjiku_mate || R == Rule::queen_king || R == Rule::madrasi || R == Rule::duck ||
-                       R == Rule::shogi_vs_chess || kRestrictsCapture<R> || kChangesCaptures<R>) {
+                       R == Rule::shogi_vs_chess || R == Rule::shogi_vs_go || kRestrictsCapture<R> ||
+                       kChangesCaptures<R>) {
     const auto rank = relative_rank(us, rank_of(to));
     return (pt == PAWN || pt == LANCE) ? rank == RANK_1 : pt == KNIGHT && rank <= RANK_2;
   }

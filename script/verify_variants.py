@@ -15,7 +15,7 @@ MOVEMENT_RULES = (
 CAPTURE_RULES = ("patrol", "lortap")
 RULES = (
     *MOVEMENT_RULES, *CAPTURE_RULES, "madrasi", "pwc", "rifle", "andernach",
-    "queen-king", "duck", "mini-3d", "shogi-vs-chess",
+    "queen-king", "duck", "mini-3d", "shogi-vs-chess", "shogi-vs-go",
 )
 
 ANNAN_START = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1"
@@ -24,6 +24,7 @@ MINI_3D_START = (
     "1n1l1/1p1p1/5/1P1P1/1L1N1:g3s/p3p/5/P3P/G3S:1rkb1/2p2/5/2P2/1BKR1:"
     "s3g/p3p/5/P3P/S3G:1n1l1/1p1p1/5/1P1P1/1L1N1 b - 1"
 )
+SHOGI_VS_GO_START = "ooookoooo/1o5o1/ooooooooo/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1"
 MATE = "8k/9/9/6B2/9/9/9/9/9 b G 1"
 LORTAP_MATE = "7gk/9/7P1/9/9/9/9/9/9 b G 1"
 LORTAP_MATING_MOVES = {"G*1b", "2c2b+"}
@@ -105,7 +106,7 @@ def protocol_tests(engine):
 
     for rule in (*RULES, "standard", "annan"):
         engine.set_rule(rule)
-        if rule in ("mini-3d", "shogi-vs-chess"):
+        if rule in ("mini-3d", "shogi-vs-chess", "shogi-vs-go"):
             continue
         start = ANNAN_START if rule == "annan" else STANDARD_START
         assert engine.sfen("position startpos") == start, rule
@@ -181,6 +182,8 @@ def protocol_tests(engine):
     mini_3d_tests(engine)
     engine.set_rule("shogi-vs-chess")
     shogi_vs_chess_tests(engine)
+    engine.set_rule("shogi-vs-go")
+    shogi_vs_go_tests(engine)
 
     engine.send("setoption name RuleSet value tenkyo", "go mate 1000")
     result, _ = engine.read_until(lambda line: line.startswith("checkmate"))
@@ -388,6 +391,60 @@ def shogi_vs_chess_tests(engine):
     assert engine.moves(repetition) == set()
     for invalid in (start + " extra", start.replace("29", "22"), start.replace("2b3b", "2b2b")):
         assert engine.query(f"position sfen {invalid}") == ["info string Invalid SFEN for RuleSet"]
+
+
+def shogi_vs_go_tests(engine):
+    assert engine.sfen("position startpos") == SHOGI_VS_GO_START
+    opening = engine.moves(SHOGI_VS_GO_START)
+    assert len(opening) == 30
+    assert sum(len(engine.query(f"position startpos moves {move}", "moves")[0].split()) for move in opening) == 1320
+
+    # Replay Shogitter's opening example and round-trip both kinds of hand pieces.
+    replay = "position startpos moves 7g7f O*8d 7f7e O*6d 7e7d O*7e"
+    assert engine.sfen(replay) == "ooookoooo/1o5o1/ooooooooo/1o1o5/2o6/9/PP1PPPPPP/1B5R1/LNSGKGSNL b p 7"
+    after_capture = "ooookoooo/1o5o1/oooooo+Boo/1o1o5/2o6/9/PP1PPPPPP/7R1/LNSGKGSNL w Op 8"
+    assert engine.sfen(f"{replay} 8h3c+") == after_capture
+    assert engine.sfen(f"position sfen {after_capture} moves P*4b O*6b") == (
+        "ooookoooo/1o1o1p1o1/oooooo+Boo/1o1o5/2o6/9/PP1PPPPPP/7R1/LNSGKGSNL w - 10"
+    )
+
+    # A stone can take two different groups at once, including at the edge.
+    groups = "5+Po2/3oBo3/4o4/9/9/9/9/9/K8 w - 1"
+    assert engine.sfen(f"position sfen {groups} moves O*5a") == "4o1o2/3o1o3/4o4/9/9/9/9/9/K8 b bp 2"
+    suicide = "9/9/9/4o4/3o1o3/4oK3/9/9/9 b G 1"
+    assert not {"4f5e", "G*5e"} & engine.moves(suicide)
+    assert "O*5e" in engine.moves("9/9/9/4G4/3G1G3/4G4/9/9/K8 w - 1")
+
+    assert engine.mate(MATE) == ["G*1b"]
+    assert engine.query(f"position sfen {MATE} moves G*1b", "mated") == ["1"]
+    # Play can continue through an ignored check to the actual capture.
+    assert engine.query(f"position sfen {MATE} moves G*1b O*9i 1b1a", "mated", "moves") == ["1", ""]
+
+    # A stone can deliver mate without taking the king. A countercapture escapes check.
+    go_mate = "9/9/9/9/9/9/7g1/6b2/8K w - 1"
+    assert engine.mate(go_mate) == ["O*1h"]
+    assert engine.query(f"position sfen {go_mate} moves O*1h", "mated") == ["1"]
+    assert engine.query(f"position sfen {go_mate.replace('6b2', '9')} moves O*1h", "mated") == ["0"]
+    countercapture = "8k/9/9/6B2/9/9/9/9/7oK b G 1"
+    assert engine.query(f"position sfen {countercapture} moves G*1b", "mated") == ["0"]
+    three = "9/9/9/9/9/7b1/8g/9/8K w - 1"
+    engine.send(f"position sfen {three}", "go mate 5000 depth 1")
+    assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate timeout"
+    mate = engine.mate(three)
+    assert len(mate) == 3 and engine.query(f"position sfen {three} moves {' '.join(mate)}", "mated") == ["1"]
+
+    atari = "9/9/9/9/9/9/9/9/7oK w - 1"
+    assert engine.mate(atari) == ["O*1h"]
+    assert engine.query(f"position sfen {atari} moves O*1h", "mated") == ["1"]
+    engine.send(f"position sfen {atari}", "go")
+    assert engine.read_until(lambda line: line.startswith("bestmove"))[0] == "bestmove O*1h"
+
+    cycle = "position sfen 8k/9/9/9/9/9/9/9/K8 b - 1 moves"
+    assert engine.query(cycle + " 9i8i 1a2a 8i9i 2a1a" * 3, "moves", "mated") == ["", "0"]
+    assert engine.mate(NO_MATE) == ["nomate"]
+    invalid = SHOGI_VS_GO_START.replace("o", "+o", 1)
+    assert engine.query(f"position sfen {invalid}") == ["info string Invalid SFEN for RuleSet"]
+    assert engine.query("position startpos moves O*5e") == ["info string Illegal Input Move: O*5e"]
 
 
 def mini_3d_sfen(pieces, side="b", hands="-", ply=1):
