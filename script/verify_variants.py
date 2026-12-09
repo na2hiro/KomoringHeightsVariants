@@ -13,7 +13,10 @@ MOVEMENT_RULES = (
     "neko", "nekoneko", "yokoneko", "yokonekoneko", "tenkyo", "tenjiku-mate",
 )
 CAPTURE_RULES = ("patrol", "lortap")
-RULES = (*MOVEMENT_RULES, *CAPTURE_RULES, "madrasi", "pwc", "rifle", "andernach", "queen-king", "duck", "mini-3d")
+RULES = (
+    *MOVEMENT_RULES, *CAPTURE_RULES, "madrasi", "pwc", "rifle", "andernach",
+    "queen-king", "duck", "mini-3d", "shogi-vs-chess",
+)
 
 ANNAN_START = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1"
 STANDARD_START = "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1"
@@ -102,7 +105,7 @@ def protocol_tests(engine):
 
     for rule in (*RULES, "standard", "annan"):
         engine.set_rule(rule)
-        if rule == "mini-3d":
+        if rule in ("mini-3d", "shogi-vs-chess"):
             continue
         start = ANNAN_START if rule == "annan" else STANDARD_START
         assert engine.sfen("position startpos") == start, rule
@@ -176,6 +179,8 @@ def protocol_tests(engine):
     queen_king_tests(engine)
     duck_tests(engine)
     mini_3d_tests(engine)
+    engine.set_rule("shogi-vs-chess")
+    shogi_vs_chess_tests(engine)
 
     engine.send("setoption name RuleSet value tenkyo", "go mate 1000")
     result, _ = engine.read_until(lambda line: line.startswith("checkmate"))
@@ -307,6 +312,82 @@ def duck_tests(engine):
     engine.send(f"position sfen {three}", "go mate infinite", "stop")
     result, _ = engine.read_until(lambda line: line.startswith("checkmate"))
     assert result in ("checkmate timeout", f"checkmate {' '.join(mate)}"), result
+
+
+def shogi_vs_chess_tests(engine):
+    start = "tjequejt1/cccccccc1/9/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1 29 - 2b3b4b5b6b7b8b9b"
+    assert engine.sfen("position startpos") == start
+    opening = engine.moves(start)
+    assert len(opening) == 30
+    assert sum(len(engine.moves(f"{start} moves {move}")) for move in opening) == 660
+
+    # Shogi and chess pawns retain their own drop, movement and promotion rules.
+    drops = "4u4/9/9/9/6PC1/9/9/9/K8 b PC 1"
+    moves = engine.moves(drops)
+    assert {"C*2d", "P*2d", "2e2d", "2e2c"} <= moves
+    assert not {"C*2a", "P*3a", "P*3d", "2e1d", "2e3d"} & moves
+    dropped = engine.sfen(f"position sfen {drops} moves C*7g 5a5b")
+    assert "7g7f" in engine.moves(dropped) and "7g7e" not in engine.moves(dropped)
+    promotion = "4u4/6C2/9/2P6/9/9/9/9/K8 b - 1"
+    moves = engine.moves(promotion)
+    assert {"3b3aQ", "3b3aT", "3b3aE", "3b3aJ", "7d7c", "7d7c+"} <= moves
+    assert not {"3b3a", "3b3a+"} & moves
+    captured = "4u4/9/9/9/9/9/6c2/6R2/K8 w - 1"
+    assert "3g3iQ" not in engine.moves(captured)  # A pawn cannot jump a blocker.
+    revert = "4u4/9/9/9/9/9/9/5Rc2/K8 w - 1"
+    promoted = engine.sfen(f"position sfen {revert} moves 3h3iQ")
+    assert promoted == "4u4/9/9/9/9/9/9/5R3/K5+q2 b - 2 - - -"
+    assert engine.sfen(f"position sfen {promoted} moves 4h4i 5a5b 4i3i").split()[2] == "C"
+    assert engine.sfen(
+        "position sfen 4u4/9/6C2/9/5tc2/5PR2/9/9/K8 b - 1 moves 3f3e 4e4f C*3d P*4d"
+    ).split()[:3] == ["4u4/9/6C2/5pC2/6R2/5t3/9/9/K8", "b", "-"]
+
+    # The two wings use different rook squares, and a moved or dropped rook has no rights.
+    castle = "t3u2t1/9/9/9/9/9/9/9/4K4 w - 1"
+    assert {"5a3a", "5a7a"} <= engine.moves(castle)
+    for move, row in (("5a3a", "t4tu2"), ("5a7a", "2ut3t1")):
+        after = engine.sfen(f"position sfen {castle} moves {move}")
+        assert after.split("/")[0] == row and after.endswith(" - - -")
+    returned = engine.sfen(f"position sfen {castle} moves 2a2b 5i5h 2b2a 5h5i")
+    assert returned.endswith(" 9 - -")
+    assert "5a7a" in engine.moves(returned) and "5a3a" not in engine.moves(returned)
+    redropped = engine.sfen(f"position sfen {castle.replace('2t1', '4').replace('w -', 'w t')} moves T*2a 5i5h")
+    assert "5a3a" not in engine.moves(redropped)
+    attacked = castle.replace("/9/", "/6C2/", 1)
+    assert "5a3a" not in engine.moves(attacked) and "5a7a" in engine.moves(attacked)
+
+    # En passant is the only escape from check in this position.
+    ep = "9/9/4ccc2/4cuc2/4cc3/9/6C2/9/K5T2 b - 1"
+    checked = engine.sfen(f"position sfen {ep} moves 3g3e")
+    assert checked.endswith(" - 3f 3c3d4c4e5c5d5e")
+    assert engine.moves(checked) == {"4e3f"}
+    assert engine.query(f"position sfen {checked}", "mated") == ["0"]
+    taken = engine.sfen(f"position sfen {checked} moves 4e3f")
+    assert taken.split()[:3] == ["9/9/4ccc2/4cuc2/4c4/6c2/9/9/K5T2", "b", "c"]
+    assert engine.moves(checked.replace(" 3f ", " - ")) == set()
+    # En passant may also open a slider line through both vacated squares.
+    unpinned = "4u4/9/9/9/1T3cC2/9/9/9/K8 w - 2 - 3f -"
+    assert "4e3f" in engine.moves(unpinned)
+    pinned = "9/9/9/9/u4cC1T/9/9/9/K8 w - 2 - 3f -"
+    assert "4e3f" not in engine.moves(pinned)
+    ep_expires = "4u4/9/9/9/5c3/9/6C2/9/K8 b - 1 moves 3g3e"
+    assert "4e3f" in engine.moves(ep_expires)
+    assert "4e3f" not in engine.moves(f"{ep_expires} 5a5b 9i9h")
+
+    # A shogi pawn drop mate is illegal, while a chess pawn may deliver mate.
+    mate = "8u/6G2/8G/9/9/9/9/9/9 b PC 1"
+    assert "P*1b" not in engine.moves(mate)
+    assert engine.query(f"position sfen {mate} moves C*2b", "mated") == ["1"]
+    unique_mate = MATE.replace("k", "u")
+    assert engine.mate(unique_mate) == ["G*1b"]
+    engine.send(f"position sfen {unique_mate}", "go depth 1")
+    assert engine.read_until(lambda line: line.startswith("bestmove"))[0] == "bestmove G*1b"
+    assert engine.mate("9/9/9/9/9/6b2/9/9/8K w g 1") == ["G*1h"]
+    assert engine.mate("8u/9/9/9/9/9/9/9/9 b - 1") == ["nomate"]
+    repetition = "4u4/9/9/9/9/9/9/9/K8 b - 1 moves" + " 9i9h 5a5b 9h9i 5b5a" * 3
+    assert engine.moves(repetition) == set()
+    for invalid in (start + " extra", start.replace("29", "22"), start.replace("2b3b", "2b2b")):
+        assert engine.query(f"position sfen {invalid}") == ["info string Invalid SFEN for RuleSet"]
 
 
 def mini_3d_sfen(pieces, side="b", hands="-", ply=1):

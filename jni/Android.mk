@@ -253,6 +253,7 @@ endif
 LOCAL_SRC_FILES += \
 		../source/engine/user-engine/duck.cpp \
 		../source/engine/user-engine/mini3d.cpp \
+		../source/engine/user-engine/shogi_vs_chess.cpp \
 		../source/engine/user-engine/initial_estimation.cpp \
 		../source/engine/user-engine/komoring_heights.cpp \
 		../source/engine/user-engine/user-search.cpp

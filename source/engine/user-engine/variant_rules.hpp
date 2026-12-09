@@ -34,11 +34,14 @@ enum class Rule {
   rifle = 1002,
   andernach = 1003,
   queen_king = 147,
+  shogi_vs_chess = 167,
   duck = 171,
   mini_3d = 170,
 };
 
-inline constexpr bool UsesOwnBoard(Rule rule) { return rule == Rule::duck || rule == Rule::mini_3d; }
+inline constexpr bool UsesOwnBoard(Rule rule) {
+  return rule == Rule::duck || rule == Rule::mini_3d || rule == Rule::shogi_vs_chess;
+}
 
 struct RuleInfo {
   Rule rule;
@@ -59,6 +62,7 @@ inline constexpr std::array kRules{
     RuleInfo{Rule::queen_king, "queen-king"},
     RuleInfo{Rule::duck, "duck"},
     RuleInfo{Rule::mini_3d, "mini-3d"},
+    RuleInfo{Rule::shogi_vs_chess, "shogi-vs-chess"},
 };
 
 inline constexpr char kAnnanStartpos[] = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1";
@@ -66,6 +70,9 @@ inline constexpr char kAnnanStartpos[] = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P
 inline constexpr char kMini3dStartpos[] =
     "1n1l1/1p1p1/5/1P1P1/1L1N1:g3s/p3p/5/P3P/G3S:1rkb1/2p2/5/2P2/1BKR1:"
     "s3g/p3p/5/P3P/S3G:1n1l1/1p1p1/5/1P1P1/1L1N1 b - 1";
+
+inline constexpr char kShogiVsChessStartpos[] =
+    "tjequejt1/cccccccc1/9/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1";
 
 #ifdef KOMORI_FIXED_RULE
 inline constexpr Rule kDefaultRule = Rule::KOMORI_FIXED_RULE;
@@ -76,6 +83,9 @@ inline constexpr Rule kDefaultRule = Rule::standard;
 inline const char* Startpos(Rule rule) {
   if (rule == Rule::mini_3d) {
     return kMini3dStartpos;
+  }
+  if (rule == Rule::shogi_vs_chess) {
+    return kShogiVsChessStartpos;
   }
   return rule == Rule::annan ? kAnnanStartpos : SFEN_HIRATE.c_str();
 }
@@ -328,7 +338,7 @@ bool DeadSquare(PieceType pt, Color us, Square to) {
     // There is no square in front of the last rank to provide new movement.
     return pt >= PAWN && pt <= KNIGHT && relative_rank(us, rank_of(to)) == RANK_1;
   } else if constexpr (R == Rule::tenjiku_mate || R == Rule::queen_king || R == Rule::madrasi || R == Rule::duck ||
-                       kRestrictsCapture<R> || kChangesCaptures<R>) {
+                       R == Rule::shogi_vs_chess || kRestrictsCapture<R> || kChangesCaptures<R>) {
     const auto rank = relative_rank(us, rank_of(to));
     return (pt == PAWN || pt == LANCE) ? rank == RANK_1 : pt == KNIGHT && rank <= RANK_2;
   }
