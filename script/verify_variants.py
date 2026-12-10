@@ -420,6 +420,24 @@ def shogi_vs_go_tests(engine):
     # Play can continue through an ignored check to the actual capture.
     assert engine.query(f"position sfen {MATE} moves G*1b O*9i 1b1a", "mated", "moves") == ["1", ""]
 
+    # Checkmate by a pawn drop is illegal for either side. A stone that surrounds the king is still legal.
+    black_pawn_mate = "7ok/9/6S2/6B2/9/9/9/9/9 b P 1"
+    white_pawn_mate = "9/9/9/9/9/9/7g1/6b2/8K w p 1"
+    white_pawn_capture = "9/9/9/9/9/9/9/9/7oK w p 1"
+    for sfen, drop in ((black_pawn_mate, "P*1b"), (white_pawn_mate, "P*1h"), (white_pawn_capture, "P*1h")):
+        assert drop not in engine.moves(sfen)
+        assert engine.query(f"position sfen {sfen} moves {drop}") == [f"info string Illegal Input Move: {drop}"]
+    assert engine.mate(black_pawn_mate) == ["nomate"]
+    assert engine.mate(white_pawn_mate) == ["O*1h"]
+    assert engine.mate(white_pawn_capture) == ["O*1h"]
+
+    # A checking pawn drop is legal when an opponent can take the pawn by surrounding it.
+    stone_reply = black_pawn_mate.replace("/9/6S2/", "/7o1/6S2/")
+    assert "P*1b" in engine.moves(stone_reply)
+    checked = f"position sfen {stone_reply} moves P*1b"
+    assert engine.query(checked, "mated") == ["0"]
+    assert engine.sfen(f"{checked} O*1c") == "7ok/7o1/6S1o/6B2/9/9/9/9/9 b p 3"
+
     # A stone can deliver mate without taking the king. A countercapture escapes check.
     go_mate = "9/9/9/9/9/9/7g1/6b2/8K w - 1"
     assert engine.mate(go_mate) == ["O*1h"]

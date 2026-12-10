@@ -73,7 +73,7 @@ std::optional<State> Apply(const State& state, Color us, Turn turn) {
 }
 
 template <typename F>
-bool Generate(const State& state, const F& visit) {
+bool GenerateCandidates(const State& state, const F& visit) {
   if (state.king_captured) {
     return false;
   }
@@ -150,9 +150,19 @@ bool SamePosition(const State& lhs, const State& rhs) {
   return true;
 }
 
-bool Repeats(const Game& game, const State& state, int count) {
-  if (game.history.size() < 6) {
+struct PendingPosition {
+  const State& state;
+  const PendingPosition* previous;
+};
+
+bool Repeats(const Game& game, const State& state, int count, const PendingPosition* pending = nullptr) {
+  if (!pending && game.history.size() < 6) {
     return false;
+  }
+  for (auto position = pending; position; position = position->previous) {
+    if (SamePosition(position->state, state) && --count == 0) {
+      return true;
+    }
   }
   for (const auto& previous : game.history) {
     if (SamePosition(previous, state) && --count == 0) {
@@ -162,8 +172,39 @@ bool Repeats(const Game& game, const State& state, int count) {
   return false;
 }
 
-bool IsEvasion(const Game& game, const State& next) {
-  return next.king_captured || !CanCaptureKing(next, next.side) || Repeats(game, next, 3);
+bool IsEvasion(const Game& game, const State& next, const PendingPosition* pending = nullptr) {
+  return next.king_captured || !CanCaptureKing(next, next.side) || Repeats(game, next, 3, pending);
+}
+
+bool HasEvasion(const Game& game, const State& state, const PendingPosition* pending = nullptr);
+
+bool IsPawnDropMate(const Game& game, Turn turn, const State& next, const PendingPosition* pending = nullptr) {
+  const auto move = turn.piece_move;
+  if (!is_drop(move) || move_dropped_piece(move) != PAWN) {
+    return false;
+  }
+  if (next.king_captured) {
+    return true;
+  }
+  if (!CanCaptureKing(next, ~next.side) || Repeats(game, next, 3, pending)) {
+    return false;
+  }
+  const PendingPosition after_drop{next, pending};
+  return !HasEvasion(game, next, &after_drop);
+}
+
+bool HasEvasion(const Game& game, const State& state, const PendingPosition* pending) {
+  // Only a reply that saves the king, wins by countercapture or draws by repetition counts.
+  return GenerateCandidates(state, [&](Turn turn, const State& next) {
+    return IsEvasion(game, next, pending) && !IsPawnDropMate(game, turn, next, pending);
+  });
+}
+
+template <typename F>
+bool Generate(const Game& game, const State& state, const F& visit) {
+  return GenerateCandidates(state, [&](Turn turn, const State& next) {
+    return !IsPawnDropMate(game, turn, next) && visit(turn, next);
+  });
 }
 
 // Remove the finite stone count before passing the remaining hand to the SFEN validator.
@@ -203,8 +244,7 @@ bool Game::IsMated() const {
   if (state.king_captured) {
     return true;
   }
-  return !IsDraw() && CanCaptureKing(state, ~state.side) &&
-         !Generate(state, [&](Turn, const State& next) { return IsEvasion(*this, next); });
+  return !IsDraw() && CanCaptureKing(state, ~state.side) && !HasEvasion(*this, state);
 }
 
 bool Game::Play(const std::string& token) {
@@ -221,7 +261,7 @@ bool Game::Play(const std::string& token) {
     return false;
   }
   const auto state = Current();
-  return Generate(state, [&](Turn turn, const State& next) {
+  return Generate(*this, state, [&](Turn turn, const State& next) {
     if (stone ? turn.stone_to == to_sq(parsed) : Move16(turn.piece_move) == parsed) {
       history.push_back(next);
       return true;
@@ -291,7 +331,7 @@ std::string Game::Sfen() const {
 std::vector<Turn> Game::LegalTurns() const {
   std::vector<Turn> moves;
   if (!IsDraw()) {
-    Generate(Current(), [&](Turn turn, const State&) {
+    Generate(*this, Current(), [&](Turn turn, const State&) {
       moves.push_back(turn);
       return false;
     });
@@ -349,7 +389,7 @@ variant_mate::Result<Turn> Solve(Game game, const variant_mate::Limits& limits, 
     return {variant_mate::Outcome::no_win, {}};
   }
   const auto generate = [](const Game& path, const State& state, bool attack, const auto& visit) {
-    return Generate(state, [&](Turn turn, const State& next) {
+    return Generate(path, state, [&](Turn turn, const State& next) {
       const bool relevant = attack ? next.king_captured || CanCaptureKing(next, state.side) : IsEvasion(path, next);
       return relevant && visit(turn, next);
     });
