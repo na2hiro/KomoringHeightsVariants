@@ -411,9 +411,24 @@ def shogi_vs_go_tests(engine):
     # A stone can take two different groups at once, including at the edge.
     groups = "5+Po2/3oBo3/4o4/9/9/9/9/9/K8 w - 1"
     assert engine.sfen(f"position sfen {groups} moves O*5a") == "4o1o2/3o1o3/4o4/9/9/9/9/9/K8 b bp 2"
-    suicide = "9/9/9/4o4/3o1o3/4oK3/9/9/9 b G 1"
-    assert not {"4f5e", "G*5e"} & engine.moves(suicide)
-    assert "O*5e" in engine.moves("9/9/9/4G4/3G1G3/4G4/9/9/K8 w - 1")
+    # Shogitter applies suicide control to the shogi side, including returned stones.
+    suicide = "k8/9/9/4o4/3o1o3/4oK3/9/9/9 b G 1"
+    for move in ("4f5e", "G*5e"):
+        assert move not in engine.moves(suicide)
+        assert engine.query(f"position sfen {suicide} moves {move}") == [f"info string Illegal Input Move: {move}"]
+    connected = suicide.replace("4oK3", "4GK3")
+    assert {"4f5e", "G*5e"} <= engine.moves(connected)
+
+    closed = "k8/9/9/4G4/3G1G3/4Gs3/9/9/K8 b O 1"
+    assert "O*5e" not in engine.moves(closed)
+    assert engine.query(f"position sfen {closed} moves O*5e") == ["info string Illegal Input Move: O*5e"]
+    assert "O*5e" in engine.moves(closed.replace("4G4", "4o4", 1))
+    assert {"4f5e", "S*5e", "O*5e"} <= engine.moves(closed.replace(" b O ", " w Os "))
+
+    # A knight cannot take the king if the knight would have no liberty on arrival.
+    knight_suicide = "7ok/7oo/7N1/9/9/9/9/9/K8 b - 1"
+    assert "2c1a+" not in engine.moves(knight_suicide)
+    assert engine.query(f"position sfen {knight_suicide.replace(' b ', ' w ')}", "mated") == ["0"]
 
     assert engine.mate(MATE) == ["G*1b"]
     assert engine.query(f"position sfen {MATE} moves G*1b", "mated") == ["1"]
