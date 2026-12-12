@@ -38,10 +38,41 @@ enum class Rule {
   shogi_vs_chess = 167,
   duck = 171,
   mini_3d = 170,
+  gravity = 18,
+  coin = 23,
+  reversi = 42,
+  kiruke = 36,
+  antikiruke = 69,
+  donden = 73,
+  underwater = 77,
+  nuclear = 78,
+  atomic = 139,
+  epoxy = 106,
+  no_promotion = 111,
 };
 
+inline constexpr bool IsSideEffectRule(Rule rule) {
+  switch (rule) {
+    case Rule::gravity:
+    case Rule::coin:
+    case Rule::reversi:
+    case Rule::kiruke:
+    case Rule::antikiruke:
+    case Rule::donden:
+    case Rule::underwater:
+    case Rule::nuclear:
+    case Rule::atomic:
+    case Rule::epoxy:
+    case Rule::no_promotion:
+      return true;
+    default:
+      return false;
+  }
+}
+
 inline constexpr bool UsesOwnBoard(Rule rule) {
-  return rule == Rule::duck || rule == Rule::mini_3d || rule == Rule::shogi_vs_chess || rule == Rule::shogi_vs_go;
+  return rule == Rule::duck || rule == Rule::mini_3d || rule == Rule::shogi_vs_chess ||
+         rule == Rule::shogi_vs_go || IsSideEffectRule(rule);
 }
 
 struct RuleInfo {
@@ -65,6 +96,12 @@ inline constexpr std::array kRules{
     RuleInfo{Rule::mini_3d, "mini-3d"},
     RuleInfo{Rule::shogi_vs_chess, "shogi-vs-chess"},
     RuleInfo{Rule::shogi_vs_go, "shogi-vs-go"},
+    RuleInfo{Rule::gravity, "gravity"},       RuleInfo{Rule::coin, "coin"},
+    RuleInfo{Rule::reversi, "reversi"},       RuleInfo{Rule::kiruke, "kiruke"},
+    RuleInfo{Rule::antikiruke, "antikiruke"}, RuleInfo{Rule::donden, "donden"},
+    RuleInfo{Rule::underwater, "underwater"}, RuleInfo{Rule::nuclear, "nuclear"},
+    RuleInfo{Rule::atomic, "atomic"},        RuleInfo{Rule::epoxy, "epoxy"},
+    RuleInfo{Rule::no_promotion, "no-promotion"},
 };
 
 inline constexpr char kAnnanStartpos[] = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1";
@@ -86,6 +123,12 @@ inline constexpr Rule kDefaultRule = Rule::standard;
 #endif
 
 inline const char* Startpos(Rule rule) {
+  if (rule == Rule::gravity) {
+    return "lnsgkgsnl/7rb/ppppppppp/9/9/9/PPPPPPPPP/7BR/LNSGKGSNL b - 1";
+  }
+  if (rule == Rule::coin) {
+    return "lnsgkgsnl/1r5b1/ppppppppp/9/4C4/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1";
+  }
   if (rule == Rule::mini_3d) {
     return kMini3dStartpos;
   }
@@ -123,8 +166,7 @@ decltype(auto) Dispatch(Rule rule, const F& f) {
 #endif
 }
 
-// Temporary physical board for testing candidate moves, including pawn-drop replies.
-// The search position and its state chain are updated only for moves actually played.
+// Compact physical board for testing candidate moves and for variants with their own state.
 class Board {
  public:
   explicit Board(const Position& pos)
@@ -141,6 +183,7 @@ class Board {
   Hand HandOf(Color c) const { return hands_[c]; }
   Bitboard Pieces(Color c) const { return pieces_[c]; }
   Bitboard Occupied() const { return pieces_[BLACK] | pieces_[WHITE]; }
+  bool operator==(const Board& other) const { return board_ == other.board_ && hands_ == other.hands_; }
 
   void Capture(Color us, Square sq) {
     const auto captured = Remove(sq);
@@ -172,7 +215,7 @@ class Board {
     Place(to, placement.to);
   }
 
- private:
+  // Board transformations remove occupied squares and place pieces on empty squares.
   Piece Remove(Square sq) {
     const auto pc = board_[sq];
     const auto owner = color_of(pc);
@@ -195,6 +238,7 @@ class Board {
     }
   }
 
+ private:
   std::array<Piece, SQ_NB> board_{};
   std::array<Bitboard, COLOR_NB> pieces_;
   std::array<Square, COLOR_NB> kings_;
