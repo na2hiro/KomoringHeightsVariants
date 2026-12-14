@@ -227,7 +227,8 @@ std::optional<State> Apply(Rule rule, const State& state, Move move, Bitboard gl
     const auto victim = board.At(to);
     capture = victim != NO_PIECE;
     if (capture) {
-      const auto rebirth = rule == Rule::kiruke ? RebirthSquare(board, victim, to) : SQ_NB;
+      const bool can_rebirth = rule == Rule::kiruke && type_of(victim) != KING;
+      const auto rebirth = can_rebirth ? RebirthSquare(board, victim, to) : SQ_NB;
       if (rebirth != SQ_NB) {
         board.Remove(to);
         board.Place(rebirth, make_piece(color_of(victim), UnpromotedKind(victim)));

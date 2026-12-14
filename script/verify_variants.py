@@ -503,7 +503,7 @@ def side_effect_tests(engine):
         "gravity": ("8k/9/8L/9/9/9/9/9/9 b G 1", "G*1b"),
         "coin": ("8k/9/9/6B2/4C4/9/9/9/9 b G 1", "G*1b"),
         "reversi": (MATE, "G*1b"),
-        "kiruke": (MATE.replace("8k", "4G3k"), "G*1b"),
+        "kiruke": (MATE, "G*1b"),  # The king cannot return to the empty 5a square.
         "antikiruke": (MATE.replace("8k", "4G3k"), "G*1b"),
         "donden": ("7lk/9/9/9/9/9/9/9/9 b G 1", "G*1c"),
         "underwater": ("8k/9/8L/9/9/9/9/9/9 b G 1", "G*1b"),
@@ -545,9 +545,13 @@ def side_effect_tests(engine):
     engine.set_rule("kiruke")
     before = "8k/9/2R6/9/2+p6/9/9/9/9 b - 1"
     replay(before, "7c7e", "8k/9/2p6/9/2R6/9/9/9/9 w - 2")
-    assert engine.mate(MATE) == ["nomate"]  # The king can return to 5a.
+    illegal("8k/8G/9/9/9/9/9/9/9 b - 1", "1b1a")
+    checked = "8k/9/8R/9/9/9/9/9/g8 w - 1"
+    illegal(checked, "9i8i")
+    assert "1a2a" in engine.moves(checked)
     engine.set_rule("antikiruke")
     replay(before, "7c7e+", "8k/9/9/9/9/9/9/7+R1/9 w P 2")
+    replay("8k/8G/9/9/9/9/9/9/9 w - 1", "1a1b", "4k4/9/9/9/9/9/9/9/9 b g 2")
 
     engine.set_rule("donden")
     replay("k8/9/9/4s4/9/4G4/9/9/9 b - 1", "5f5e", "k8/9/9/4g4/4S4/9/9/9/9 w - 2")
