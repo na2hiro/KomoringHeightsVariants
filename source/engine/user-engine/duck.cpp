@@ -77,7 +77,7 @@ bool HasLegalTurn(const State& state) {
 }
 
 bool InCheck(const State& state, Color defender) {
-  return bool(CheckingPieces(state.board, defender, state.board.Occupied() | Bitboard(state.duck)));
+  return static_cast<bool>(CheckingPieces(state.board, defender, state.board.Occupied() | Bitboard(state.duck)));
 }
 
 bool SamePosition(const State& lhs, const State& rhs) {

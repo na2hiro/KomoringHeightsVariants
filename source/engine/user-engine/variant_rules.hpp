@@ -38,7 +38,9 @@ enum class Rule {
   mini_3d = 170,
 };
 
-inline constexpr bool UsesOwnBoard(Rule rule) { return rule == Rule::duck || rule == Rule::mini_3d; }
+inline constexpr bool UsesOwnBoard(Rule rule) {
+  return rule == Rule::duck || rule == Rule::mini_3d;
+}
 
 struct RuleInfo {
   Rule rule;
@@ -46,16 +48,26 @@ struct RuleInfo {
 };
 
 inline constexpr std::array kRules{
-    RuleInfo{Rule::standard, "standard"}, RuleInfo{Rule::annan, "annan"},
-    RuleInfo{Rule::anhoku, "anhoku"},     RuleInfo{Rule::antouzai, "antouzai"},
-    RuleInfo{Rule::taimen, "taimen"},     RuleInfo{Rule::haimen, "haimen"},
-    RuleInfo{Rule::anki, "anki"},         RuleInfo{Rule::tenjiku, "tenjiku"},
-    RuleInfo{Rule::neko, "neko"},         RuleInfo{Rule::nekoneko, "nekoneko"},
-    RuleInfo{Rule::yokoneko, "yokoneko"}, RuleInfo{Rule::yokonekoneko, "yokonekoneko"},
-    RuleInfo{Rule::tenkyo, "tenkyo"},     RuleInfo{Rule::tenjiku_mate, "tenjiku-mate"},
-    RuleInfo{Rule::patrol, "patrol"},     RuleInfo{Rule::lortap, "lortap"},
-    RuleInfo{Rule::madrasi, "madrasi"},   RuleInfo{Rule::pwc, "pwc"},
-    RuleInfo{Rule::rifle, "rifle"},       RuleInfo{Rule::andernach, "andernach"},
+    RuleInfo{Rule::standard, "standard"},
+    RuleInfo{Rule::annan, "annan"},
+    RuleInfo{Rule::anhoku, "anhoku"},
+    RuleInfo{Rule::antouzai, "antouzai"},
+    RuleInfo{Rule::taimen, "taimen"},
+    RuleInfo{Rule::haimen, "haimen"},
+    RuleInfo{Rule::anki, "anki"},
+    RuleInfo{Rule::tenjiku, "tenjiku"},
+    RuleInfo{Rule::neko, "neko"},
+    RuleInfo{Rule::nekoneko, "nekoneko"},
+    RuleInfo{Rule::yokoneko, "yokoneko"},
+    RuleInfo{Rule::yokonekoneko, "yokonekoneko"},
+    RuleInfo{Rule::tenkyo, "tenkyo"},
+    RuleInfo{Rule::tenjiku_mate, "tenjiku-mate"},
+    RuleInfo{Rule::patrol, "patrol"},
+    RuleInfo{Rule::lortap, "lortap"},
+    RuleInfo{Rule::madrasi, "madrasi"},
+    RuleInfo{Rule::pwc, "pwc"},
+    RuleInfo{Rule::rifle, "rifle"},
+    RuleInfo{Rule::andernach, "andernach"},
     RuleInfo{Rule::queen_king, "queen-king"},
     RuleInfo{Rule::duck, "duck"},
     RuleInfo{Rule::mini_3d, "mini-3d"},
@@ -327,8 +339,9 @@ bool DeadSquare(PieceType pt, Color us, Square to) {
   if constexpr (R == Rule::anhoku || R == Rule::taimen) {
     // There is no square in front of the last rank to provide new movement.
     return pt >= PAWN && pt <= KNIGHT && relative_rank(us, rank_of(to)) == RANK_1;
-  } else if constexpr (R == Rule::tenjiku_mate || R == Rule::queen_king || R == Rule::madrasi || R == Rule::duck ||
-                       kRestrictsCapture<R> || kChangesCaptures<R>) {
+  }
+  if constexpr (R == Rule::tenjiku_mate || R == Rule::queen_king || R == Rule::madrasi || R == Rule::duck ||
+                kRestrictsCapture<R> || kChangesCaptures<R>) {
     const auto rank = relative_rank(us, rank_of(to));
     return (pt == PAWN || pt == LANCE) ? rank == RANK_1 : pt == KNIGHT && rank <= RANK_2;
   }

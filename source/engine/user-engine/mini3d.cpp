@@ -27,7 +27,7 @@ constexpr Coordinates CoordinateOf(int square) {
 
 std::string SquareName(int square) {
   const auto [file, rank, layer] = CoordinateOf(square);
-  return {char('1' + file), char('a' + rank), char('1' + layer)};
+  return {static_cast<char>('1' + file), static_cast<char>('a' + rank), static_cast<char>('1' + layer)};
 }
 
 struct SliderPaths {
@@ -78,8 +78,7 @@ const auto& Paths() {
           if (bishop) {
             const int a = std::abs(cx - x), b = std::abs(cy - y), c = std::abs(cz - z);
             const int max = std::max({dx, dy, dz});
-            if ((dx == max && dy == max && a == b && a >= c) ||
-                (dx == max && dz == max && a == c && a >= b) ||
+            if ((dx == max && dy == max && a == b && a >= c) || (dx == max && dz == max && a == c && a >= b) ||
                 (dy == max && dz == max && b == c && b >= a)) {
               path.bishop.set(cell);
             }
@@ -103,29 +102,38 @@ bool Reaches(Piece piece, int from, int to, const Mask& occupied) {
   const int dy = std::abs(forward);
   const bool adjacent = dx <= 1 && dy <= 1 && dz <= 1;
   switch (type_of(piece)) {
-    case PAWN: return dx == 0 && dz == 0 && forward == 1;
-    case LANCE: return dx == 0 && dz == 0 && forward > 0 && (Paths()[from][to].rook & occupied).none();
-    case KNIGHT: return dx == 1 && dz == 1 && forward == 2;
-    case SILVER: return adjacent && (forward == 1 || (forward == -1 && dx == 1 && dz == 1));
+    case PAWN:
+      return dx == 0 && dz == 0 && forward == 1;
+    case LANCE:
+      return dx == 0 && dz == 0 && forward > 0 && (Paths()[from][to].rook & occupied).none();
+    case KNIGHT:
+      return dx == 1 && dz == 1 && forward == 2;
+    case SILVER:
+      return adjacent && (forward == 1 || (forward == -1 && dx == 1 && dz == 1));
     case GOLD:
     case PRO_PAWN:
     case PRO_LANCE:
     case PRO_KNIGHT:
-    case PRO_SILVER: return adjacent && (forward >= 0 || (dx == 0 && dz == 0));
-    case KING: return adjacent;
+    case PRO_SILVER:
+      return adjacent && (forward >= 0 || (dx == 0 && dz == 0));
+    case KING:
+      return adjacent;
     case DRAGON:
       if (adjacent) {
         return true;
       }
       [[fallthrough]];
-    case ROOK: return (dx == 0 || dy == 0 || dz == 0) && (Paths()[from][to].rook & occupied).none();
+    case ROOK:
+      return (dx == 0 || dy == 0 || dz == 0) && (Paths()[from][to].rook & occupied).none();
     case HORSE:
       if (adjacent) {
         return true;
       }
       [[fallthrough]];
-    case BISHOP: return BishopDirection(dx, dy, dz) && (Paths()[from][to].bishop & occupied).none();
-    default: return false;
+    case BISHOP:
+      return BishopDirection(dx, dy, dz) && (Paths()[from][to].bishop & occupied).none();
+    default:
+      return false;
   }
 }
 
@@ -243,8 +251,8 @@ bool Game::IsDraw() const {
   const auto& current = Current();
   int count = 0;
   for (const auto& previous : history) {
-    if (previous.side == current.side && previous.hands == current.hands &&
-        previous.occupied == current.occupied && previous.board == current.board && ++count == 4) {
+    if (previous.side == current.side && previous.hands == current.hands && previous.occupied == current.occupied &&
+        previous.board == current.board && ++count == 4) {
       return true;
     }
   }
