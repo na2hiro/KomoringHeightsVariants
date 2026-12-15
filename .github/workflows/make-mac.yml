@@ -16,7 +16,7 @@ jobs:
         include:
           - os: macos-15-intel
             archcpu: "AVX512,AVX2,SSE42,SSE2,SSE41,SSSE3,OTHER"
-          - os: macos-26
+          - os: macos-15
             archcpu: "M1"
 
     steps:
