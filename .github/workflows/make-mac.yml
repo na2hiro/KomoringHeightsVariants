@@ -9,15 +9,7 @@ on:
 
 jobs:
   build-macos:
-    runs-on: ${{ matrix.os }}
-
-    strategy:
-      matrix:
-        include:
-          - os: macos-15-intel
-            archcpu: "AVX512,AVX2,SSE42,SSE2,SSE41,SSSE3,OTHER"
-          - os: macos-15
-            archcpu: "M1"
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout own repository
@@ -25,10 +17,15 @@ jobs:
         with:
           path: main
 
-      - name: make
-        run: bash ./main/script/build.sh -e USER_ENGINE -c clang++ -t normal -a ${{ matrix.archcpu }} -o mac
+      - name: Build Intel binaries
+        run: bash ./main/script/build.sh -e USER_ENGINE -c clang++ -t normal -a AVX512,AVX2,SSE42,SSE2,SSE41,SSSE3,OTHER -o mac
+
+      - name: Cross-build and verify the Apple silicon binary
+        run: |
+          bash ./main/script/build.sh -e USER_ENGINE -c clang++ -t normal -a M1 -o mac
+          xcrun lipo ./main/build/mac/KomoringHeights/KomoringHeights-mac-clang++-normal-M1 -verify_arch arm64
 
       - uses: actions/upload-artifact@v4
         with:
-          name: build-mac-${{ strategy.job-index }}-${{ github.run_attempt }}
+          name: build-mac-0-${{ github.run_attempt }}
           path: ./main/build/**/**/*
