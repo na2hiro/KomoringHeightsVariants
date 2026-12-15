@@ -15,9 +15,7 @@ struct State {
   Color side;
   Square coin = SQ_NB;
 
-  bool operator==(const State& other) const {
-    return side == other.side && coin == other.coin && board == other.board;
-  }
+  bool operator==(const State& other) const { return side == other.side && coin == other.coin && board == other.board; }
 };
 
 struct Game {

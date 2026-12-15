@@ -164,7 +164,7 @@ void SinkDetached(Board& board, Bitboard changed) {
 
 void FlipPromotion(Board& board, Color us, Square to) {
   const auto effects = effects_from(board.At(to), to, board.Occupied());
-  for (const auto square : effects & board.Pieces(~us)) {
+  for (const auto square : effects& board.Pieces(~us)) {
     const auto victim = board.At(square);
     if (PAWN <= raw_type_of(victim) && raw_type_of(victim) <= ROOK) {
       board.Remove(square);
@@ -310,8 +310,7 @@ std::optional<State> Apply(Rule rule, const State& state, Move move, Bitboard gl
     if (HasNifu(board)) {
       return std::nullopt;
     }
-  } else if (rule != Rule::gravity && type_of(board.At(to)) == PAWN &&
-             variant::HasPawnOnFile(board, us, to, to)) {
+  } else if (rule != Rule::gravity && type_of(board.At(to)) == PAWN && variant::HasPawnOnFile(board, us, to, to)) {
     return std::nullopt;
   }
   return next;
@@ -360,8 +359,7 @@ bool InCheck(Rule rule, const State& state, Color defender) {
   if (king == SQ_NB) {
     return false;
   }
-  const bool indirect = rule == Rule::reversi || rule == Rule::donden ||
-                        (rule == Rule::underwater && !(Edge() & king));
+  const bool indirect = rule == Rule::reversi || rule == Rule::donden || (rule == Rule::underwater && !(Edge() & king));
   Bitboard targets = indirect ? ~Bitboard(ZERO) : Bitboard(king);
   if (rule == Rule::atomic) {
     targets |= kingEffect(king) & state.board.Pieces(defender);
@@ -402,7 +400,9 @@ bool HasReply(Rule rule, const State& state) {
 
 }  // namespace
 
-bool Game::IsDraw() const { return std::count(history.begin(), history.end(), Current()) >= 4; }
+bool Game::IsDraw() const {
+  return std::count(history.begin(), history.end(), Current()) >= 4;
+}
 
 bool Game::IsMated() const {
   return !IsDraw() && InCheck(rule, Current(), Current().side) && !HasReply(rule, Current());
@@ -495,7 +495,8 @@ std::optional<Game> ReadGame(Rule rule, const std::string& sfen) {
   }
   auto coin = SQ_NB;
   if (const auto marker = board.find('C'); marker != std::string::npos) {
-    if (rule != Rule::coin || (marker && board[marker - 1] == '+') || board.find('C', marker + 1) != std::string::npos) {
+    if (rule != Rule::coin || (marker && board[marker - 1] == '+') ||
+        board.find('C', marker + 1) != std::string::npos) {
       return std::nullopt;
     }
     int file = FILE_9;
@@ -528,7 +529,9 @@ std::optional<Game> ReadGame(Rule rule, const std::string& sfen) {
   return Game{rule, {State{Board{pos}, pos.side_to_move(), coin}}, pos.game_ply()};
 }
 
-std::string ToUsi(Turn turn) { return USI::move(turn.move); }
+std::string ToUsi(Turn turn) {
+  return USI::move(turn.move);
+}
 
 variant_mate::Result<Turn> Solve(Game game, const variant_mate::Limits& limits, const std::atomic_bool& stop) {
   if (game.Current().board.King(~game.Current().side) == SQ_NB) {

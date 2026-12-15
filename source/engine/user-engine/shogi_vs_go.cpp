@@ -202,9 +202,8 @@ bool HasEvasion(const Game& game, const State& state, const PendingPosition* pen
 
 template <typename F>
 bool Generate(const Game& game, const State& state, const F& visit) {
-  return GenerateCandidates(state, [&](Turn turn, const State& next) {
-    return !IsPawnDropMate(game, turn, next) && visit(turn, next);
-  });
+  return GenerateCandidates(
+      state, [&](Turn turn, const State& next) { return !IsPawnDropMate(game, turn, next) && visit(turn, next); });
 }
 
 // Remove the finite stone count before passing the remaining hand to the SFEN validator.
@@ -237,7 +236,9 @@ bool ReadStoneHand(std::string& hand, std::uint64_t& count) {
 
 }  // namespace
 
-bool Game::IsDraw() const { return !Current().king_captured && Repeats(*this, Current(), 4); }
+bool Game::IsDraw() const {
+  return !Current().king_captured && Repeats(*this, Current(), 4);
+}
 
 bool Game::IsMated() const {
   const auto& state = Current();

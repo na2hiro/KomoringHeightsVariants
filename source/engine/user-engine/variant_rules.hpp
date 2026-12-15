@@ -71,8 +71,8 @@ inline constexpr bool IsSideEffectRule(Rule rule) {
 }
 
 inline constexpr bool UsesOwnBoard(Rule rule) {
-  return rule == Rule::duck || rule == Rule::mini_3d || rule == Rule::shogi_vs_chess ||
-         rule == Rule::shogi_vs_go || IsSideEffectRule(rule);
+  return rule == Rule::duck || rule == Rule::mini_3d || rule == Rule::shogi_vs_chess || rule == Rule::shogi_vs_go ||
+         IsSideEffectRule(rule);
 }
 
 struct RuleInfo {
@@ -81,26 +81,41 @@ struct RuleInfo {
 };
 
 inline constexpr std::array kRules{
-    RuleInfo{Rule::standard, "standard"}, RuleInfo{Rule::annan, "annan"},
-    RuleInfo{Rule::anhoku, "anhoku"},     RuleInfo{Rule::antouzai, "antouzai"},
-    RuleInfo{Rule::taimen, "taimen"},     RuleInfo{Rule::haimen, "haimen"},
-    RuleInfo{Rule::anki, "anki"},         RuleInfo{Rule::tenjiku, "tenjiku"},
-    RuleInfo{Rule::neko, "neko"},         RuleInfo{Rule::nekoneko, "nekoneko"},
-    RuleInfo{Rule::yokoneko, "yokoneko"}, RuleInfo{Rule::yokonekoneko, "yokonekoneko"},
-    RuleInfo{Rule::tenkyo, "tenkyo"},     RuleInfo{Rule::tenjiku_mate, "tenjiku-mate"},
-    RuleInfo{Rule::patrol, "patrol"},     RuleInfo{Rule::lortap, "lortap"},
-    RuleInfo{Rule::madrasi, "madrasi"},   RuleInfo{Rule::pwc, "pwc"},
-    RuleInfo{Rule::rifle, "rifle"},       RuleInfo{Rule::andernach, "andernach"},
+    RuleInfo{Rule::standard, "standard"},
+    RuleInfo{Rule::annan, "annan"},
+    RuleInfo{Rule::anhoku, "anhoku"},
+    RuleInfo{Rule::antouzai, "antouzai"},
+    RuleInfo{Rule::taimen, "taimen"},
+    RuleInfo{Rule::haimen, "haimen"},
+    RuleInfo{Rule::anki, "anki"},
+    RuleInfo{Rule::tenjiku, "tenjiku"},
+    RuleInfo{Rule::neko, "neko"},
+    RuleInfo{Rule::nekoneko, "nekoneko"},
+    RuleInfo{Rule::yokoneko, "yokoneko"},
+    RuleInfo{Rule::yokonekoneko, "yokonekoneko"},
+    RuleInfo{Rule::tenkyo, "tenkyo"},
+    RuleInfo{Rule::tenjiku_mate, "tenjiku-mate"},
+    RuleInfo{Rule::patrol, "patrol"},
+    RuleInfo{Rule::lortap, "lortap"},
+    RuleInfo{Rule::madrasi, "madrasi"},
+    RuleInfo{Rule::pwc, "pwc"},
+    RuleInfo{Rule::rifle, "rifle"},
+    RuleInfo{Rule::andernach, "andernach"},
     RuleInfo{Rule::queen_king, "queen-king"},
     RuleInfo{Rule::duck, "duck"},
     RuleInfo{Rule::mini_3d, "mini-3d"},
     RuleInfo{Rule::shogi_vs_chess, "shogi-vs-chess"},
     RuleInfo{Rule::shogi_vs_go, "shogi-vs-go"},
-    RuleInfo{Rule::gravity, "gravity"},       RuleInfo{Rule::coin, "coin"},
-    RuleInfo{Rule::reversi, "reversi"},       RuleInfo{Rule::kiruke, "kiruke"},
-    RuleInfo{Rule::antikiruke, "antikiruke"}, RuleInfo{Rule::donden, "donden"},
-    RuleInfo{Rule::underwater, "underwater"}, RuleInfo{Rule::nuclear, "nuclear"},
-    RuleInfo{Rule::atomic, "atomic"},        RuleInfo{Rule::epoxy, "epoxy"},
+    RuleInfo{Rule::gravity, "gravity"},
+    RuleInfo{Rule::coin, "coin"},
+    RuleInfo{Rule::reversi, "reversi"},
+    RuleInfo{Rule::kiruke, "kiruke"},
+    RuleInfo{Rule::antikiruke, "antikiruke"},
+    RuleInfo{Rule::donden, "donden"},
+    RuleInfo{Rule::underwater, "underwater"},
+    RuleInfo{Rule::nuclear, "nuclear"},
+    RuleInfo{Rule::atomic, "atomic"},
+    RuleInfo{Rule::epoxy, "epoxy"},
     RuleInfo{Rule::no_promotion, "no-promotion"},
 };
 
@@ -110,11 +125,9 @@ inline constexpr char kMini3dStartpos[] =
     "1n1l1/1p1p1/5/1P1P1/1L1N1:g3s/p3p/5/P3P/G3S:1rkb1/2p2/5/2P2/1BKR1:"
     "s3g/p3p/5/P3P/S3G:1n1l1/1p1p1/5/1P1P1/1L1N1 b - 1";
 
-inline constexpr char kShogiVsChessStartpos[] =
-    "tjequejt1/cccccccc1/9/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1";
+inline constexpr char kShogiVsChessStartpos[] = "tjequejt1/cccccccc1/9/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1";
 
-inline constexpr char kShogiVsGoStartpos[] =
-    "ooookoooo/1o5o1/ooooooooo/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1";
+inline constexpr char kShogiVsGoStartpos[] = "ooookoooo/1o5o1/ooooooooo/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1";
 
 #ifdef KOMORI_FIXED_RULE
 inline constexpr Rule kDefaultRule = Rule::KOMORI_FIXED_RULE;
@@ -408,9 +421,9 @@ bool DeadSquare(PieceType pt, Color us, Square to) {
   if constexpr (R == Rule::anhoku || R == Rule::taimen) {
     // There is no square in front of the last rank to provide new movement.
     return pt >= PAWN && pt <= KNIGHT && relative_rank(us, rank_of(to)) == RANK_1;
-  } else if constexpr (R == Rule::tenjiku_mate || R == Rule::queen_king || R == Rule::madrasi || R == Rule::duck ||
-                       R == Rule::shogi_vs_chess || R == Rule::shogi_vs_go || kRestrictsCapture<R> ||
-                       kChangesCaptures<R>) {
+  }
+  if constexpr (R == Rule::tenjiku_mate || R == Rule::queen_king || R == Rule::madrasi || R == Rule::duck ||
+                R == Rule::shogi_vs_chess || R == Rule::shogi_vs_go || kRestrictsCapture<R> || kChangesCaptures<R>) {
     const auto rank = relative_rank(us, rank_of(to));
     return (pt == PAWN || pt == LANCE) ? rank == RANK_1 : pt == KNIGHT && rank <= RANK_2;
   }

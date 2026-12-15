@@ -1,4 +1,5 @@
 #include "../../extra/all.h"
+#include "variant_game.hpp"
 #include "variant_usi.hpp"
 
 void user_test(Position&, std::istringstream&) {}
@@ -9,6 +10,7 @@ void MainThread::search() {}
 void Thread::search() {}
 
 namespace komori::variant {
+void StartSearch(const Game&, const variant_mate::Limits&) {}
 Rule ActiveRule() {
   return Rule::standard;
 }

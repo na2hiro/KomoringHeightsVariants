@@ -24,17 +24,18 @@ enum ChessKind : Kind {
 
 constexpr std::string_view kShogiSymbols = " PLNSBRGK";
 constexpr std::string_view kChessSymbols = "CJETQU";
-constexpr std::array<Kind, 12> kHandOrder{ROOK, BISHOP, GOLD, SILVER, KNIGHT, LANCE, PAWN,
-                                         kQueen, kRook, kBishop, kKnight, kPawn};
+constexpr std::array<Kind, 12> kHandOrder{ROOK, BISHOP, GOLD,  SILVER,  KNIGHT,  LANCE,
+                                          PAWN, kQueen, kRook, kBishop, kKnight, kPawn};
 constexpr std::array<Kind, 4> kPawnPromotions{kPromotedQueen, kPromotedRook, kPromotedBishop, kPromotedKnight};
 constexpr std::array<Square, 2> kRookHomes{SQ_21, SQ_91};
 constexpr Square kKingHome = SQ_51;
-constexpr std::array<int, kKing + 1> kInventory{
-    0, 9, 2, 2, 2, 1, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 8, 2, 2, 2, 1, 1};
+constexpr std::array<int, kKing + 1> kInventory{0, 9, 2, 2, 2, 1, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 8, 2, 2, 2, 1, 1};
 
 using variant::Offset;
 
-bool IsRoyal(Kind kind) { return kind == KING || kind == kKing; }
+bool IsRoyal(Kind kind) {
+  return kind == KING || kind == kKing;
+}
 
 Kind Base(Kind kind) {
   if (kind >= kPromotedKnight) {
@@ -48,8 +49,12 @@ std::size_t HandIndex(Kind kind) {
   return kind >= kPawn ? kind - kPawn + KING : kind;
 }
 
-bool IsShogiPromotion(Kind kind) { return PRO_PAWN <= kind && kind <= DRAGON; }
-bool CanPromoteShogi(Kind kind) { return PAWN <= kind && kind <= ROOK; }
+bool IsShogiPromotion(Kind kind) {
+  return PRO_PAWN <= kind && kind <= DRAGON;
+}
+bool CanPromoteShogi(Kind kind) {
+  return PAWN <= kind && kind <= ROOK;
+}
 
 char Symbol(Kind kind) {
   if (kind >= kPromotedKnight) {
@@ -79,7 +84,7 @@ Cell ReadCell(char ch, bool promoted) {
 }
 
 std::string SquareName(Square square) {
-  return {char('1' + file_of(square)), char('a' + rank_of(square))};
+  return {static_cast<char>('1' + file_of(square)), static_cast<char>('a' + rank_of(square))};
 }
 
 Square ReadSquare(std::string_view name) {
@@ -91,8 +96,8 @@ Square ReadSquare(std::string_view name) {
 
 bool DeadSquare(Kind kind, Color side, Square to) {
   return kind == kPawn ? relative_rank(side, rank_of(to)) == RANK_1
-                       : kind < kPawn && variant::DeadSquare<variant::Rule::shogi_vs_chess>(
-                                             static_cast<PieceType>(kind), side, to);
+                       : kind < kPawn &&
+                             variant::DeadSquare<variant::Rule::shogi_vs_chess>(static_cast<PieceType>(kind), side, to);
 }
 
 Bitboard ChessKnight(Square from) {
@@ -119,15 +124,21 @@ Bitboard Attacks(Cell cell, Square from, Bitboard occupied) {
       return Bitboard(Offset(from, -1, forward)) | Offset(from, 1, forward);
     }
     case kKnight:
-    case kPromotedKnight: return ChessKnight(from);
+    case kPromotedKnight:
+      return ChessKnight(from);
     case kBishop:
-    case kPromotedBishop: return bishopEffect(from, occupied);
+    case kPromotedBishop:
+      return bishopEffect(from, occupied);
     case kRook:
-    case kPromotedRook: return rookEffect(from, occupied);
+    case kPromotedRook:
+      return rookEffect(from, occupied);
     case kQueen:
-    case kPromotedQueen: return bishopEffect(from, occupied) | rookEffect(from, occupied);
-    case kKing: return kingEffect(from);
-    default: return effects_from(make_piece(cell.owner, static_cast<PieceType>(cell.kind)), from, occupied);
+    case kPromotedQueen:
+      return bishopEffect(from, occupied) | rookEffect(from, occupied);
+    case kKing:
+      return kingEffect(from);
+    default:
+      return effects_from(make_piece(cell.owner, static_cast<PieceType>(cell.kind)), from, occupied);
   }
 }
 
@@ -138,7 +149,7 @@ bool InCheck(const State& state, Color defender) {
   }
   const auto occupied = state.Occupied();
   const auto candidates = rookEffect(king, occupied) | bishopEffect(king, occupied) | ChessKnight(king);
-  for (const auto from : candidates & state.pieces[~defender]) {
+  for (const auto from : candidates& state.pieces[~defender]) {
     if (Attacks(state.board[from], from, occupied) & king) {
       return true;
     }
@@ -248,7 +259,7 @@ bool Generate(const State& state, bool checks_only, const F& visit) {
         }
       }
     }
-    for (const auto to : moves & targets) {
+    for (const auto to : moves& targets) {
       Turn turn{from, to};
       if (kind == kPawn && to == state.en_passant && file_of(to) != file_of(from)) {
         turn.capture_at = PawnVictim(to, us);
@@ -304,8 +315,8 @@ bool HasLegalTurn(const State& state) {
 
 bool SamePosition(const State& lhs, const State& rhs) {
   if (lhs.side != rhs.side || lhs.castling != rhs.castling || lhs.en_passant != rhs.en_passant ||
-      lhs.hands != rhs.hands || (lhs.fresh_pawns ^ rhs.fresh_pawns) ||
-      (lhs.pieces[BLACK] ^ rhs.pieces[BLACK]) || (lhs.pieces[WHITE] ^ rhs.pieces[WHITE])) {
+      lhs.hands != rhs.hands || (lhs.fresh_pawns ^ rhs.fresh_pawns) || (lhs.pieces[BLACK] ^ rhs.pieces[BLACK]) ||
+      (lhs.pieces[WHITE] ^ rhs.pieces[WHITE])) {
     return false;
   }
   for (const auto sq : lhs.Occupied()) {
@@ -378,7 +389,7 @@ std::string Game::Sfen() const {
   std::ostringstream out;
   const auto letter = [](Kind kind, Color owner) {
     const auto symbol = Symbol(kind);
-    return owner == BLACK ? symbol : char(symbol - 'A' + 'a');
+    return owner == BLACK ? symbol : static_cast<char>(symbol - 'A' + 'a');
   };
   for (int rank = RANK_1; rank <= RANK_9; ++rank) {
     if (rank != RANK_1) {
@@ -493,8 +504,8 @@ std::optional<Game> ReadGame(const std::string& sfen) {
       return std::nullopt;
     }
   }
-  if (rank != RANK_9 || file != FILE_NB || promoted ||
-      (state.kings[BLACK] == SQ_NB && state.kings[WHITE] == SQ_NB) || InCheck(state, ~state.side)) {
+  if (rank != RANK_9 || file != FILE_NB || promoted || (state.kings[BLACK] == SQ_NB && state.kings[WHITE] == SQ_NB) ||
+      InCheck(state, ~state.side)) {
     return std::nullopt;
   }
   if (hands != "-") {
@@ -562,7 +573,8 @@ std::optional<Game> ReadGame(const std::string& sfen) {
       const auto victim = PawnVictim(target, state.side);
       const auto origin = PawnVictim(target, ~state.side);
       if (victim == SQ_NB || origin == SQ_NB || state.board[origin].kind != NO_PIECE_TYPE ||
-          state.board[victim].kind != kPawn || state.board[victim].owner == state.side || (state.fresh_pawns & victim)) {
+          state.board[victim].kind != kPawn || state.board[victim].owner == state.side ||
+          (state.fresh_pawns & victim)) {
         return std::nullopt;
       }
       state.en_passant = target;
