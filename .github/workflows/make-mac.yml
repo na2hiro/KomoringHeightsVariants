@@ -15,10 +15,8 @@ jobs:
       matrix:
         include:
           - os: macos-15-intel
-            archcpu: "AVX512,AVX2,SSE42,SSE2"
-          - os: macos-15-intel
-            archcpu: "SSE41,SSSE3,OTHER"
-          - os: macos-15
+            archcpu: "AVX512,AVX2,SSE42,SSE2,SSE41,SSSE3,OTHER"
+          - os: macos-26
             archcpu: "M1"
 
     steps:
@@ -28,7 +26,7 @@ jobs:
           path: main
 
       - name: make
-        run: ./main/script/build.sh -e USER_ENGINE -c clang++ -t normal -a ${{ matrix.archcpu }} -o mac
+        run: bash ./main/script/build.sh -e USER_ENGINE -c clang++ -t normal -a ${{ matrix.archcpu }} -o mac
 
       - uses: actions/upload-artifact@v4
         with:
