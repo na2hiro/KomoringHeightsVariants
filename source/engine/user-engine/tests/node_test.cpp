@@ -30,6 +30,53 @@ TEST(NodeTest, PositionValues) {
             (komori::BoardKeyHandPair{p.board_key_after(m), komori::AfterHand(p, m, p.hand_of(WHITE))}));
 }
 
+template <komori::variant::Rule R>
+void CheckVariantCapture(const std::string& before, Move move, const std::string& after) {
+  Position pos;
+  StateInfo root;
+  pos.set(before, &root, Threads[0], true);
+  komori::NodeFor<R> node{pos, true};
+  const auto original_key = node.BoardKey();
+  const auto original_hand = node.OrHand();
+  const auto expected = node.BoardKeyHandPairAfter(move);
+  ASSERT_TRUE(komori::variant::TryMove<R>(pos, move).has_value());
+
+  node.DoMove(move);
+  EXPECT_EQ(pos.sfen(), after);
+  EXPECT_EQ(node.GetBoardKeyHandPair(), expected);
+  EXPECT_EQ(node.ContainsInPath(original_key, original_hand), std::optional<Depth>{0});
+  Position rebuilt;
+  StateInfo rebuilt_state;
+  rebuilt.set(after, &rebuilt_state, Threads[0], true);
+  EXPECT_EQ(pos.key(), rebuilt.key());
+  EXPECT_EQ(pos.king_square(BLACK), rebuilt.king_square(BLACK));
+  EXPECT_EQ(pos.king_square(WHITE), rebuilt.king_square(WHITE));
+
+  node.UndoMove();
+  EXPECT_EQ(pos.state(), &root);
+  EXPECT_EQ(pos.sfen(), before);
+  EXPECT_EQ(node.BoardKey(), original_key);
+  EXPECT_EQ(node.OrHand(), original_hand);
+}
+
+TEST(NodeTest, CaptureEffectsPreserveKeysAndUndo) {
+  using komori::variant::Rule;
+  CheckVariantCapture<Rule::pwc>("8k/9/9/4+p4/4R4/9/9/9/K8 b - 1", make_move(SQ_55, SQ_54, B_ROOK),
+                                 "8k/9/9/4R4/4+p4/9/9/9/K8 w - 2");
+  CheckVariantCapture<Rule::pwc>("8k/9/5p3/4pR3/9/9/9/9/K8 b - 1", make_move(SQ_44, SQ_54, B_ROOK),
+                                 "8k/9/5p3/4R4/9/9/9/9/K8 w P 2");
+  CheckVariantCapture<Rule::pwc>("8k/9/9/9/9/9/4n4/9/K3R4 b - 1", make_move(SQ_59, SQ_57, B_ROOK),
+                                 "8k/9/9/9/9/9/4R4/9/K8 w N 2");
+  CheckVariantCapture<Rule::rifle>("8k/9/9/4p4/4K4/9/9/9/9 b - 1", make_move(SQ_55, SQ_54, B_KING),
+                                   "8k/9/9/9/4K4/9/9/9/9 w P 2");
+  CheckVariantCapture<Rule::rifle>("4g3k/4P4/9/9/9/9/9/9/K8 b - 1", make_move(SQ_52, SQ_51, B_PAWN),
+                                   "8k/4P4/9/9/9/9/9/9/K8 w G 2");
+  CheckVariantCapture<Rule::andernach>("4g3k/4P4/9/9/9/9/9/9/K8 b - 1", make_move_promote(SQ_52, SQ_51, B_PAWN),
+                                       "4+p3k/9/9/9/9/9/9/9/K8 w G 2");
+  CheckVariantCapture<Rule::andernach>("8k/9/4p4/4g4/4P4/9/9/9/K8 b - 1", make_move(SQ_55, SQ_54, B_PAWN),
+                                       "8k/9/4p4/4P4/9/9/9/9/K8 w G 2");
+}
+
 TEST(NodeTest, IsRootOrNode) {
   TestNode n{"9/4k4/4S4/4+P4/9/9/9/9/9 w G2r2b3g3s4n4l17p 1", false};
 

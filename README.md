@@ -26,7 +26,10 @@ USIプロトコルの検討機能（`go ...`）および詰将棋解答機能（
 
 詳細なエンジンオプションについては [EngineOptions](source/engine/user-engine/docs/EngineOptions.txt) を参照してください。
 
-安南・安北などの性能変化系12ルールでも `go` と `go mate` を使用できます。
+安南・天竺・Patrol・Lortap・マドラシ・PWC・ライフル・Andernach・クイーン王などの変則将棋20ルールでも `go` と `go mate` を使用できます。
+アヒル詰将棋では、駒の着手とアヒルの移動を組み合わせて相手の玉を詰ませる手順を探索できます。
+三次元5五将棋では、5×5×5の立方体盤で詰みを探索できます。
+中将棋固定版では、Lishogi の拡張 USI・SFEN で12×12の局面を入力し、詰中将棋を解けます。
 ルール名、ビルド方法、USI の設定例は [変則将棋](docs/variants.md) を参照してください。
 
 ## How to Build

@@ -2,9 +2,8 @@
 #include "path_keys.hpp"
 #include "thread_initialization.hpp"
 #include "typedefs.hpp"
+#include "variant_game.hpp"
 #include "variant_usi.hpp"
-
-#include <charconv>
 
 #if defined(USER_ENGINE)
 
@@ -37,6 +36,13 @@ Rule g_requested_rule = komori::variant::kDefaultRule;
 Rule g_active_rule = komori::variant::kDefaultRule;
 komori::EngineOption g_option;
 std::atomic_bool g_path_key_init_flag;
+
+struct VariantSearch {
+  komori::variant::Game game;
+  komori::variant_mate::Limits limits;
+};
+
+std::optional<VariantSearch> g_variant_search;
 
 komori::NodeState g_search_result = komori::NodeState::kUnknown;
 
@@ -80,88 +86,6 @@ void PrintResult(bool is_mate_search, LoseKind kind, const std::string& pv_moves
   }
 }
 
-bool IsValidVariantSfen(const std::string& sfen) {
-  std::istringstream input{sfen};
-  std::string board, turn, hands, ply, extra;
-  if (!(input >> board >> turn >> hands >> ply) || (input >> extra) || (turn != "b" && turn != "w")) {
-    return false;
-  }
-  unsigned move_number = 0;
-  const auto parsed = std::from_chars(ply.data(), ply.data() + ply.size(), move_number);
-  if (parsed.ec != std::errc{} || parsed.ptr != ply.data() + ply.size() || move_number == 0 ||
-      move_number > INT_MAX - MAX_PLY - komori::kDepthMax) {
-    return false;
-  }
-
-  constexpr int inventory[] = {0, 18, 4, 4, 4, 2, 2, 4};
-  int pieces[PIECE_HAND_NB]{};
-  int kings[COLOR_NB]{};
-  int files = 0;
-  int ranks = 1;
-  bool promoted = false;
-  for (const char ch : board) {
-    if (ch == '/' && !promoted && files == FILE_NB && ranks < RANK_NB) {
-      files = 0;
-      ++ranks;
-    } else if (ch >= '1' && ch <= '9' && !promoted) {
-      files += ch - '0';
-    } else if (ch == '+' && !promoted) {
-      promoted = true;
-    } else {
-      const auto index = PieceToCharBW.find(ch);
-      if (index == std::string::npos) {
-        return false;
-      }
-      const auto pc = static_cast<Piece>(index);
-      const auto pt = type_of(pc);
-      if (pt < PAWN || pt > KING || (promoted && pt > ROOK)) {
-        return false;
-      }
-      if (pt == KING) {
-        if (++kings[color_of(pc)] > 1) {
-          return false;
-        }
-      } else if (++pieces[pt] > inventory[pt]) {
-        return false;
-      }
-      ++files;
-      promoted = false;
-    }
-    if (files > FILE_NB) {
-      return false;
-    }
-  }
-  if (files != FILE_NB || ranks != RANK_NB || promoted || kings[BLACK] + kings[WHITE] == 0) {
-    return false;
-  }
-  if (hands == "-") {
-    return true;
-  }
-  int count = 0;
-  for (const char ch : hands) {
-    if (ch >= '0' && ch <= '9') {
-      count = 10 * count + ch - '0';
-      if (count == 0 || count > 18) {
-        return false;
-      }
-      continue;
-    }
-    const auto index = PieceToCharBW.find(ch);
-    if (index == std::string::npos) {
-      return false;
-    }
-    const auto pt = type_of(static_cast<Piece>(index));
-    if (pt < PAWN || pt >= PIECE_HAND_NB) {
-      return false;
-    }
-    pieces[pt] += std::max(1, count);
-    if (pieces[pt] > inventory[pt]) {
-      return false;
-    }
-    count = 0;
-  }
-  return count == 0;
-}
 }  // namespace
 
 namespace komori::variant {
@@ -174,12 +98,12 @@ bool RuleChangePending() {
 }
 
 bool SetPosition(Position& pos, StateInfo& state, Thread* thread, const std::string& sfen) {
-  if (g_active_rule != Rule::standard && !IsValidVariantSfen(sfen)) {
+  if (g_active_rule != Rule::standard && !IsValidSfen(sfen)) {
     return false;
   }
   pos.set(sfen, &state, thread, g_active_rule != Rule::standard);
   return Dispatch(g_active_rule, [&](auto rule) {
-    if constexpr (rule() != Rule::standard) {
+    if constexpr (rule() != Rule::standard && !UsesOwnBoard(rule())) {
       const Board board{pos};
       if (Checkers<rule()>(board, ~pos.side_to_move())) {
         return false;
@@ -196,7 +120,7 @@ Move ParseMove(const Position& pos, const std::string& token, Bitboard* checkers
   }
   const auto move = pos.to_move(USI::to_move16(token));
   return Dispatch(g_active_rule, [&](auto rule) {
-    if constexpr (rule() != Rule::standard) {
+    if constexpr (rule() != Rule::standard && !UsesOwnBoard(rule())) {
       if (const auto legal = TryMove<rule()>(pos, move)) {
         if (checkers) {
           *checkers = *legal;
@@ -211,7 +135,7 @@ Move ParseMove(const Position& pos, const std::string& token, Bitboard* checkers
 std::vector<Move> LegalMoves(const Position& pos) {
   return Dispatch(g_active_rule, [&](auto rule) {
     std::vector<Move> moves;
-    if constexpr (rule() != Rule::standard) {
+    if constexpr (rule() != Rule::standard && !UsesOwnBoard(rule())) {
       Generate<rule()>(Board{pos}, pos.side_to_move(), [&](Move move, Bitboard) {
         moves.push_back(move);
         return false;
@@ -222,6 +146,15 @@ std::vector<Move> LegalMoves(const Position& pos) {
 }
 
 }  // namespace komori::variant
+
+void komori::variant::StartSearch(const Game& game, const variant_mate::Limits& limits) {
+  auto* main = Threads.main();
+  Threads.stop = true;
+  main->wait_for_search_finished();
+  g_variant_search = VariantSearch{game, limits};
+  Threads.stop = false;
+  main->start_searching();
+}
 
 // USI拡張コマンド"user"が送られてくるとこの関数が呼び出される。実験に使ってください。
 void user_test(Position& pos, std::istringstream& is) {}
@@ -270,16 +203,55 @@ void Search::clear() {
 
   if (!g_searcher || komori::variant::RuleChangePending()) {
     g_active_rule = g_requested_rule;
-    g_searcher = komori::variant::Dispatch(
-        g_active_rule, [](auto rule) -> std::unique_ptr<Searcher> { return std::make_unique<RuleSearcher<rule()>>(); });
+    g_searcher = komori::variant::Dispatch(g_active_rule, [](auto rule) -> std::unique_ptr<Searcher> {
+      if constexpr (komori::variant::UsesOwnBoard(rule())) {
+        return nullptr;
+      } else {
+        return std::make_unique<RuleSearcher<rule()>>();
+      }
+    });
   }
-  g_searcher->Init(g_option, Threads.size());
+  if (g_searcher) {
+    g_searcher->Init(g_option, Threads.size());
+  }
 }
 
 // 探索開始時に呼び出される。
 // この関数内で初期化を終わらせ、slaveスレッドを起動してThread::search()を呼び出す。
 // そのあとslaveスレッドを終了させ、ベストな指し手を返すこと。
 void MainThread::search() {
+  if (g_variant_search) {
+    auto request = std::move(*g_variant_search);
+    g_variant_search.reset();
+    std::visit(
+        [&](auto&& game) {
+          const auto result = Solve(std::move(game), request.limits, Threads.stop);
+          Threads.stop = true;
+          if (!request.limits.mate) {
+            const auto move = result.line.empty() ? "resign" : ToUsi(result.line.front());
+            sync_cout << "bestmove " << move << sync_endl;
+          } else if (result.outcome == komori::variant_mate::Outcome::win) {
+            std::ostringstream out;
+            out << "checkmate";
+            for (const auto turn : result.line) {
+              out << ' ' << ToUsi(turn);
+            }
+            sync_cout << out.str() << sync_endl;
+          } else {
+            const bool no_mate = result.outcome == komori::variant_mate::Outcome::no_win;
+            const auto kind = no_mate ? LoseKind::kNoMate : LoseKind::kTimeout;
+            PrintResult(true, kind);
+          }
+        },
+        std::move(request.game));
+    return;
+  }
+  if (komori::variant::UsesOwnBoard(g_active_rule)) {
+    Threads.stop = true;
+    sync_cout << "info string Use the USI go command for this RuleSet" << sync_endl;
+    sync_cout << (Search::Limits.mate ? "checkmate timeout" : "bestmove resign") << sync_endl;
+    return;
+  }
   // `go mate` で探索開始したときは true、`go` で探索開始したときは false
   const bool is_mate_search = Search::Limits.mate != 0;
   const bool is_root_or_node = IsPosOrNode(rootPos);

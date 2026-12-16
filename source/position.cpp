@@ -1668,12 +1668,106 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck)
 }
 
 #if defined(USER_ENGINE)
-void Position::do_move_with_checkers(Move m, StateInfo& newSt, Bitboard checkers)
+HASH_KEY Position::board_key_after_capture(Move m, CapturePlacement placement) const
 {
-	if (sideToMove == BLACK)
-		do_move_impl<BLACK>(m, newSt, checkers);
-	else
-		do_move_impl<WHITE>(m, newSt, checkers);
+	const auto from = from_sq(m);
+	const auto to = to_sq(m);
+	auto k = st->board_key_ ^ Zobrist::side;
+	k -= Zobrist::psq[from][piece_on(from)] + Zobrist::psq[to][piece_on(to)];
+	k += Zobrist::psq[from][placement.from] + Zobrist::psq[to][placement.to];
+	return k;
+}
+
+Key Position::key_after_capture(Move m, CaptureEffect effect) const
+{
+	const auto victim = piece_on(to_sq(m));
+	auto h = st->hand_key_;
+	if (effect != CaptureEffect::rebirth)
+		h += Zobrist::hand[sideToMove][raw_type_of(victim)];
+	return board_key_after_capture(m, capture_placement(effect, moved_piece_after(m), victim)) + h;
+}
+
+void Position::do_move_with_checkers(Move m, StateInfo& newSt, Bitboard checkers, CaptureEffect effect)
+{
+	newSt.captureEffect = effect;
+	if (effect == CaptureEffect::normal)
+	{
+		if (sideToMove == BLACK)
+			do_move_impl<BLACK>(m, newSt, checkers);
+		else
+			do_move_impl<WHITE>(m, newSt, checkers);
+		return;
+	}
+
+	const auto us = sideToMove;
+	const auto from = from_sq(m);
+	const auto to = to_sq(m);
+	const auto mover = piece_on(from);
+	const auto victim = piece_on(to);
+	const auto placement = capture_placement(effect, moved_piece_after(m), victim);
+	newSt.board_key_ = board_key_after_capture(m, placement);
+	newSt.hand_key_ = st->hand_key_;
+	if (effect != CaptureEffect::rebirth)
+	{
+		add_hand(hand[us], raw_type_of(victim));
+		newSt.hand_key_ += Zobrist::hand[us][raw_type_of(victim)];
+	}
+	remove_piece(from);
+	remove_piece(to);
+	if (placement.from != NO_PIECE)
+		put_piece(from, placement.from);
+	if (placement.to != NO_PIECE)
+		put_piece(to, placement.to);
+	if (type_of(mover) == KING)
+		kingSquare[us] = effect == CaptureEffect::rifle ? from : to;
+	update_bitboards();
+
+	newSt.previous = st;
+	newSt.pliesFromNull = st->pliesFromNull + 1;
+	newSt.capturedPiece = victim;
+	newSt.checkersBB = checkers;
+	newSt.continuousCheck[us] = checkers ? st->continuousCheck[us] + 2 : 0;
+	newSt.continuousCheck[~us] = st->continuousCheck[~us];
+	newSt.hand = hand[~us];
+#if defined(KEEP_LAST_MOVE)
+	newSt.lastMove = m;
+	newSt.lastMovedPieceType = type_of(mover);
+#endif
+	st = &newSt;
+	sideToMove = ~us;
+	++gamePly;
+	thisThread->nodes.fetch_add(1, std::memory_order_relaxed);
+}
+
+void Position::undo_variant_move(Move m)
+{
+	if (st->captureEffect == CaptureEffect::normal)
+	{
+		undo_move(m);
+		return;
+	}
+	const auto us = ~sideToMove;
+	const auto from = from_sq(m);
+	const auto to = to_sq(m);
+	const auto mover_after = moved_piece_after(m);
+	const auto mover = is_promote(m) ? make_piece(us, raw_type_of(mover_after)) : mover_after;
+	const auto victim = st->capturedPiece;
+	const auto placement = capture_placement(st->captureEffect, mover_after, victim);
+	if (placement.from != NO_PIECE)
+		remove_piece(from);
+	if (placement.to != NO_PIECE)
+		remove_piece(to);
+	put_piece(from, mover);
+	put_piece(to, victim);
+	if (type_of(mover) == KING)
+		kingSquare[us] = from;
+	if (st->captureEffect != CaptureEffect::rebirth)
+		sub_hand(hand[us], raw_type_of(victim));
+	update_bitboards();
+
+	st = st->previous;
+	sideToMove = us;
+	--gamePly;
 }
 #endif
 

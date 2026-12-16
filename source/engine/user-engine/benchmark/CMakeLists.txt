@@ -56,6 +56,9 @@ add_executable(
     ../komoring_heights.cpp
 
     # dummy engine
+    ../duck.cpp
+    ../mini3d.cpp
+    ../variant_sfen.cpp
     ../dummy_engine.cpp
 )
 target_include_directories(kh-benchmark PRIVATE ../)

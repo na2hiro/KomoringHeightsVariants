@@ -19,6 +19,24 @@
 //     局面の情報
 // --------------------
 
+enum class CaptureEffect : u8 { normal, rebirth, rifle, flip };
+
+struct CapturePlacement {
+	Piece from;
+	Piece to;
+};
+
+inline CapturePlacement capture_placement(CaptureEffect effect, Piece mover, Piece victim)
+{
+	switch (effect)
+	{
+	case CaptureEffect::rebirth: return {victim, mover};
+	case CaptureEffect::rifle: return {mover, NO_PIECE};
+	case CaptureEffect::flip: return {NO_PIECE, make_piece(~color_of(mover), type_of(mover))};
+	default: return {NO_PIECE, mover};
+	}
+}
+
 /// StateInfo struct stores information needed to restore a Position object to
 /// its previous state when we retract a move. Whenever a move is made on the
 /// board (by calling Position::do_move), a StateInfo object must be passed.
@@ -66,6 +84,9 @@ struct StateInfo {
 	// この局面で捕獲された駒。先後の区別あり。
 	// ※　次の局面にdo_move()で進むときにこの値が設定される
 	Piece capturedPiece;
+#if defined(USER_ENGINE)
+	CaptureEffect captureEffect;
+#endif
 
 	// 一つ前の局面に遡るためのポインタ。
 	// この値としてnullptrが設定されているケースは、
@@ -432,7 +453,9 @@ public:
 	// この呼出までにst.checkInfo.update(pos)が呼び出されている必要がある。
 	void do_move(Move m, StateInfo& newSt, bool givesCheck);
 #if defined(USER_ENGINE)
-	void do_move_with_checkers(Move m, StateInfo& newSt, Bitboard checkers);
+	void do_move_with_checkers(Move m, StateInfo& newSt, Bitboard checkers, CaptureEffect effect = CaptureEffect::normal);
+	void undo_variant_move(Move m);
+	Key key_after_capture(Move m, CaptureEffect effect) const;
 #endif
 
 	// do_move()の4パラメーター版のほうを呼び出すにはgivesCheckも渡さないといけないが、
@@ -689,6 +712,9 @@ public:
 	static void UnitTest(Test::UnitTester&);
 
 private:
+#if defined(USER_ENGINE)
+	HASH_KEY board_key_after_capture(Move m, CapturePlacement placement) const;
+#endif
 	// StateInfoの初期化(初期化するときに内部的に用いる)
 	void set_state(StateInfo* si, bool physical_only = false) const;
 
