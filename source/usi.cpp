@@ -29,6 +29,15 @@ std::optional<variant_usi::Game> read_variant_game(const std::string& sfen) {
 	if (variant_usi::ActiveRule() == variant_usi::Rule::mini_3d) {
 		if (auto game = komori::mini3d::ReadGame(sfen))
 			return variant_usi::Game{std::move(*game)};
+	} else if (variant_usi::ActiveRule() == variant_usi::Rule::shogi_vs_chess) {
+		if (auto game = komori::shogi_vs_chess::ReadGame(sfen))
+			return variant_usi::Game{std::move(*game)};
+	} else if (variant_usi::ActiveRule() == variant_usi::Rule::shogi_vs_go) {
+		if (auto game = komori::shogi_vs_go::ReadGame(sfen))
+			return variant_usi::Game{std::move(*game)};
+	} else if (variant_usi::IsSideEffectRule(variant_usi::ActiveRule())) {
+		if (auto game = komori::side_effects::ReadGame(variant_usi::ActiveRule(), sfen))
+			return variant_usi::Game{std::move(*game)};
 	} else if (auto game = komori::duck::ReadGame(sfen)) {
 		return variant_usi::Game{std::move(*game)};
 	}

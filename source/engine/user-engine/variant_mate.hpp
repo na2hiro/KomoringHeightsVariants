@@ -27,8 +27,8 @@ struct Result {
   std::vector<Turn> line;
 };
 
-// The generator yields legal turns and their resulting states. On attack it
-// yields checking turns only, so every defender node entered is in check.
+// The generator yields checking turns on attack and evasions on defense.
+// It receives the game history to recognize evasions by repetition.
 template <typename Game, typename Turn, typename Generator>
 class Solver {
  public:
@@ -70,12 +70,13 @@ class Solver {
 
     // Defender nodes always follow a completed checking turn.
     if (depth == 0) {
-      return {generate_(state, false, [](Turn, const auto&) { return true; }) ? Outcome::unknown : Outcome::win, {}};
+      const bool can_escape = generate_(game_, state, false, [](Turn, const auto&) { return true; });
+      return {can_escape ? Outcome::unknown : Outcome::win, {}};
     }
 
     bool unknown = false;
     Result<Turn> result{attack ? Outcome::no_win : Outcome::win, {}};
-    const bool decided = generate_(state, attack, [&](Turn turn, const auto& next) {
+    const bool decided = generate_(game_, state, attack, [&](Turn turn, const auto& next) {
       if (Stopped()) {
         result = {Outcome::unknown, {}};
         return true;

@@ -13,7 +13,15 @@ MOVEMENT_RULES = (
     "neko", "nekoneko", "yokoneko", "yokonekoneko", "tenkyo", "tenjiku-mate",
 )
 CAPTURE_RULES = ("patrol", "lortap")
-RULES = (*MOVEMENT_RULES, *CAPTURE_RULES, "madrasi", "pwc", "rifle", "andernach", "queen-king", "duck", "mini-3d")
+SIDE_EFFECT_RULES = (
+    "gravity", "coin", "reversi", "kiruke", "antikiruke", "donden",
+    "underwater", "nuclear", "atomic", "epoxy", "no-promotion",
+)
+RULES = (
+    *MOVEMENT_RULES, *CAPTURE_RULES, "madrasi", "pwc", "rifle", "andernach",
+    "queen-king", "duck", "mini-3d", "shogi-vs-chess", "shogi-vs-go",
+    *SIDE_EFFECT_RULES,
+)
 
 ANNAN_START = "lnsgkgsnl/1r5b1/p1ppppp1p/1p5p1/9/1P5P1/P1PPPPP1P/1B5R1/LNSGKGSNL b - 1"
 STANDARD_START = "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1"
@@ -21,6 +29,7 @@ MINI_3D_START = (
     "1n1l1/1p1p1/5/1P1P1/1L1N1:g3s/p3p/5/P3P/G3S:1rkb1/2p2/5/2P2/1BKR1:"
     "s3g/p3p/5/P3P/S3G:1n1l1/1p1p1/5/1P1P1/1L1N1 b - 1"
 )
+SHOGI_VS_GO_START = "ooookoooo/1o5o1/ooooooooo/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1"
 MATE = "8k/9/9/6B2/9/9/9/9/9 b G 1"
 LORTAP_MATE = "7gk/9/7P1/9/9/9/9/9/9 b G 1"
 LORTAP_MATING_MOVES = {"G*1b", "2c2b+"}
@@ -102,7 +111,7 @@ def protocol_tests(engine):
 
     for rule in (*RULES, "standard", "annan"):
         engine.set_rule(rule)
-        if rule == "mini-3d":
+        if rule in ("mini-3d", "shogi-vs-chess", "shogi-vs-go", *SIDE_EFFECT_RULES):
             continue
         start = ANNAN_START if rule == "annan" else STANDARD_START
         assert engine.sfen("position startpos") == start, rule
@@ -176,6 +185,11 @@ def protocol_tests(engine):
     queen_king_tests(engine)
     duck_tests(engine)
     mini_3d_tests(engine)
+    engine.set_rule("shogi-vs-chess")
+    shogi_vs_chess_tests(engine)
+    engine.set_rule("shogi-vs-go")
+    shogi_vs_go_tests(engine)
+    side_effect_tests(engine)
 
     engine.send("setoption name RuleSet value tenkyo", "go mate 1000")
     result, _ = engine.read_until(lambda line: line.startswith("checkmate"))
@@ -307,6 +321,279 @@ def duck_tests(engine):
     engine.send(f"position sfen {three}", "go mate infinite", "stop")
     result, _ = engine.read_until(lambda line: line.startswith("checkmate"))
     assert result in ("checkmate timeout", f"checkmate {' '.join(mate)}"), result
+
+
+def shogi_vs_chess_tests(engine):
+    start = "tjequejt1/cccccccc1/9/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1 29 - 2b3b4b5b6b7b8b9b"
+    assert engine.sfen("position startpos") == start
+    opening = engine.moves(start)
+    assert len(opening) == 30
+    assert sum(len(engine.moves(f"{start} moves {move}")) for move in opening) == 660
+
+    # Shogi and chess pawns retain their own drop, movement and promotion rules.
+    drops = "4u4/9/9/9/6PC1/9/9/9/K8 b PC 1"
+    moves = engine.moves(drops)
+    assert {"C*2d", "P*2d", "2e2d", "2e2c"} <= moves
+    assert not {"C*2a", "P*3a", "P*3d", "2e1d", "2e3d"} & moves
+    dropped = engine.sfen(f"position sfen {drops} moves C*7g 5a5b")
+    assert "7g7f" in engine.moves(dropped) and "7g7e" not in engine.moves(dropped)
+    promotion = "4u4/6C2/9/2P6/9/9/9/9/K8 b - 1"
+    moves = engine.moves(promotion)
+    assert {"3b3aQ", "3b3aT", "3b3aE", "3b3aJ", "7d7c", "7d7c+"} <= moves
+    assert not {"3b3a", "3b3a+"} & moves
+    captured = "4u4/9/9/9/9/9/6c2/6R2/K8 w - 1"
+    assert "3g3iQ" not in engine.moves(captured)  # A pawn cannot jump a blocker.
+    revert = "4u4/9/9/9/9/9/9/5Rc2/K8 w - 1"
+    promoted = engine.sfen(f"position sfen {revert} moves 3h3iQ")
+    assert promoted == "4u4/9/9/9/9/9/9/5R3/K5+q2 b - 2 - - -"
+    assert engine.sfen(f"position sfen {promoted} moves 4h4i 5a5b 4i3i").split()[2] == "C"
+    assert engine.sfen(
+        "position sfen 4u4/9/6C2/9/5tc2/5PR2/9/9/K8 b - 1 moves 3f3e 4e4f C*3d P*4d"
+    ).split()[:3] == ["4u4/9/6C2/5pC2/6R2/5t3/9/9/K8", "b", "-"]
+
+    # The two wings use different rook squares, and a moved or dropped rook has no rights.
+    castle = "t3u2t1/9/9/9/9/9/9/9/4K4 w - 1"
+    assert {"5a3a", "5a7a"} <= engine.moves(castle)
+    for move, row in (("5a3a", "t4tu2"), ("5a7a", "2ut3t1")):
+        after = engine.sfen(f"position sfen {castle} moves {move}")
+        assert after.split("/")[0] == row and after.endswith(" - - -")
+    returned = engine.sfen(f"position sfen {castle} moves 2a2b 5i5h 2b2a 5h5i")
+    assert returned.endswith(" 9 - -")
+    assert "5a7a" in engine.moves(returned) and "5a3a" not in engine.moves(returned)
+    redropped = engine.sfen(f"position sfen {castle.replace('2t1', '4').replace('w -', 'w t')} moves T*2a 5i5h")
+    assert "5a3a" not in engine.moves(redropped)
+    attacked = castle.replace("/9/", "/6C2/", 1)
+    assert "5a3a" not in engine.moves(attacked) and "5a7a" in engine.moves(attacked)
+
+    # En passant is the only escape from check in this position.
+    ep = "9/9/4ccc2/4cuc2/4cc3/9/6C2/9/K5T2 b - 1"
+    checked = engine.sfen(f"position sfen {ep} moves 3g3e")
+    assert checked.endswith(" - 3f 3c3d4c4e5c5d5e")
+    assert engine.moves(checked) == {"4e3f"}
+    assert engine.query(f"position sfen {checked}", "mated") == ["0"]
+    taken = engine.sfen(f"position sfen {checked} moves 4e3f")
+    assert taken.split()[:3] == ["9/9/4ccc2/4cuc2/4c4/6c2/9/9/K5T2", "b", "c"]
+    assert engine.moves(checked.replace(" 3f ", " - ")) == set()
+    # En passant may also open a slider line through both vacated squares.
+    unpinned = "4u4/9/9/9/1T3cC2/9/9/9/K8 w - 2 - 3f -"
+    assert "4e3f" in engine.moves(unpinned)
+    pinned = "9/9/9/9/u4cC1T/9/9/9/K8 w - 2 - 3f -"
+    assert "4e3f" not in engine.moves(pinned)
+    ep_expires = "4u4/9/9/9/5c3/9/6C2/9/K8 b - 1 moves 3g3e"
+    assert "4e3f" in engine.moves(ep_expires)
+    assert "4e3f" not in engine.moves(f"{ep_expires} 5a5b 9i9h")
+
+    # A shogi pawn drop mate is illegal, while a chess pawn may deliver mate.
+    mate = "8u/6G2/8G/9/9/9/9/9/9 b PC 1"
+    assert "P*1b" not in engine.moves(mate)
+    assert engine.query(f"position sfen {mate} moves C*2b", "mated") == ["1"]
+    unique_mate = MATE.replace("k", "u")
+    assert engine.mate(unique_mate) == ["G*1b"]
+    engine.send(f"position sfen {unique_mate}", "go depth 1")
+    assert engine.read_until(lambda line: line.startswith("bestmove"))[0] == "bestmove G*1b"
+    assert engine.mate("9/9/9/9/9/6b2/9/9/8K w g 1") == ["G*1h"]
+    assert engine.mate("8u/9/9/9/9/9/9/9/9 b - 1") == ["nomate"]
+    repetition = "4u4/9/9/9/9/9/9/9/K8 b - 1 moves" + " 9i9h 5a5b 9h9i 5b5a" * 3
+    assert engine.moves(repetition) == set()
+    for invalid in (start + " extra", start.replace("29", "22"), start.replace("2b3b", "2b2b")):
+        assert engine.query(f"position sfen {invalid}") == ["info string Invalid SFEN for RuleSet"]
+
+
+def shogi_vs_go_tests(engine):
+    assert engine.sfen("position startpos") == SHOGI_VS_GO_START
+    opening = engine.moves(SHOGI_VS_GO_START)
+    assert len(opening) == 30
+    assert sum(len(engine.query(f"position startpos moves {move}", "moves")[0].split()) for move in opening) == 1320
+
+    # Replay Shogitter's opening example and round-trip both kinds of hand pieces.
+    replay = "position startpos moves 7g7f O*8d 7f7e O*6d 7e7d O*7e"
+    assert engine.sfen(replay) == "ooookoooo/1o5o1/ooooooooo/1o1o5/2o6/9/PP1PPPPPP/1B5R1/LNSGKGSNL b p 7"
+    after_capture = "ooookoooo/1o5o1/oooooo+Boo/1o1o5/2o6/9/PP1PPPPPP/7R1/LNSGKGSNL w Op 8"
+    assert engine.sfen(f"{replay} 8h3c+") == after_capture
+    assert engine.sfen(f"position sfen {after_capture} moves P*4b O*6b") == (
+        "ooookoooo/1o1o1p1o1/oooooo+Boo/1o1o5/2o6/9/PP1PPPPPP/7R1/LNSGKGSNL w - 10"
+    )
+
+    # A stone can take two different groups at once, including at the edge.
+    groups = "5+Po2/3oBo3/4o4/9/9/9/9/9/K8 w - 1"
+    assert engine.sfen(f"position sfen {groups} moves O*5a") == "4o1o2/3o1o3/4o4/9/9/9/9/9/K8 b bp 2"
+    # Shogitter applies suicide control to the shogi side, including returned stones.
+    suicide = "k8/9/9/4o4/3o1o3/4oK3/9/9/9 b G 1"
+    for move in ("4f5e", "G*5e"):
+        assert move not in engine.moves(suicide)
+        assert engine.query(f"position sfen {suicide} moves {move}") == [f"info string Illegal Input Move: {move}"]
+    connected = suicide.replace("4oK3", "4GK3")
+    assert {"4f5e", "G*5e"} <= engine.moves(connected)
+
+    closed = "k8/9/9/4G4/3G1G3/4Gs3/9/9/K8 b O 1"
+    assert "O*5e" not in engine.moves(closed)
+    assert engine.query(f"position sfen {closed} moves O*5e") == ["info string Illegal Input Move: O*5e"]
+    assert "O*5e" in engine.moves(closed.replace("4G4", "4o4", 1))
+    assert {"4f5e", "S*5e", "O*5e"} <= engine.moves(closed.replace(" b O ", " w Os "))
+
+    # A knight cannot take the king if the knight would have no liberty on arrival.
+    knight_suicide = "7ok/7oo/7N1/9/9/9/9/9/K8 b - 1"
+    assert "2c1a+" not in engine.moves(knight_suicide)
+    assert engine.query(f"position sfen {knight_suicide.replace(' b ', ' w ')}", "mated") == ["0"]
+
+    assert engine.mate(MATE) == ["G*1b"]
+    assert engine.query(f"position sfen {MATE} moves G*1b", "mated") == ["1"]
+    # Play can continue through an ignored check to the actual capture.
+    assert engine.query(f"position sfen {MATE} moves G*1b O*9i 1b1a", "mated", "moves") == ["1", ""]
+
+    # Checkmate by a pawn drop is illegal for either side. A stone that surrounds the king is still legal.
+    black_pawn_mate = "7ok/9/6S2/6B2/9/9/9/9/9 b P 1"
+    white_pawn_mate = "9/9/9/9/9/9/7g1/6b2/8K w p 1"
+    white_pawn_capture = "9/9/9/9/9/9/9/9/7oK w p 1"
+    for sfen, drop in ((black_pawn_mate, "P*1b"), (white_pawn_mate, "P*1h"), (white_pawn_capture, "P*1h")):
+        assert drop not in engine.moves(sfen)
+        assert engine.query(f"position sfen {sfen} moves {drop}") == [f"info string Illegal Input Move: {drop}"]
+    assert engine.mate(black_pawn_mate) == ["nomate"]
+    assert engine.mate(white_pawn_mate) == ["O*1h"]
+    assert engine.mate(white_pawn_capture) == ["O*1h"]
+
+    # A checking pawn drop is legal when an opponent can take the pawn by surrounding it.
+    stone_reply = black_pawn_mate.replace("/9/6S2/", "/7o1/6S2/")
+    assert "P*1b" in engine.moves(stone_reply)
+    checked = f"position sfen {stone_reply} moves P*1b"
+    assert engine.query(checked, "mated") == ["0"]
+    assert engine.sfen(f"{checked} O*1c") == "7ok/7o1/6S1o/6B2/9/9/9/9/9 b p 3"
+
+    # A stone can deliver mate without taking the king. A countercapture escapes check.
+    go_mate = "9/9/9/9/9/9/7g1/6b2/8K w - 1"
+    assert engine.mate(go_mate) == ["O*1h"]
+    assert engine.query(f"position sfen {go_mate} moves O*1h", "mated") == ["1"]
+    assert engine.query(f"position sfen {go_mate.replace('6b2', '9')} moves O*1h", "mated") == ["0"]
+    countercapture = "8k/9/9/6B2/9/9/9/9/7oK b G 1"
+    assert engine.query(f"position sfen {countercapture} moves G*1b", "mated") == ["0"]
+    three = "9/9/9/9/9/7b1/8g/9/8K w - 1"
+    engine.send(f"position sfen {three}", "go mate 5000 depth 1")
+    assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate timeout"
+    mate = engine.mate(three)
+    assert len(mate) == 3 and engine.query(f"position sfen {three} moves {' '.join(mate)}", "mated") == ["1"]
+
+    atari = "9/9/9/9/9/9/9/9/7oK w - 1"
+    assert engine.mate(atari) == ["O*1h"]
+    assert engine.query(f"position sfen {atari} moves O*1h", "mated") == ["1"]
+    engine.send(f"position sfen {atari}", "go")
+    assert engine.read_until(lambda line: line.startswith("bestmove"))[0] == "bestmove O*1h"
+
+    cycle = "position sfen 8k/9/9/9/9/9/9/9/K8 b - 1 moves"
+    assert engine.query(cycle + " 9i8i 1a2a 8i9i 2a1a" * 3, "moves", "mated") == ["", "0"]
+    assert engine.mate(NO_MATE) == ["nomate"]
+    invalid = SHOGI_VS_GO_START.replace("o", "+o", 1)
+    assert engine.query(f"position sfen {invalid}") == ["info string Invalid SFEN for RuleSet"]
+    assert engine.query("position startpos moves O*5e") == ["info string Illegal Input Move: O*5e"]
+
+
+def side_effect_tests(engine):
+    def replay(before, move, after):
+        assert move in engine.moves(before), (before, move)
+        assert engine.sfen(f"position sfen {before} moves {move}") == after, (before, move)
+
+    def illegal(before, move):
+        assert move not in engine.moves(before), (before, move)
+        assert engine.query(f"position sfen {before} moves {move}") == [f"info string Illegal Input Move: {move}"]
+
+    starts = {
+        "gravity": "lnsgkgsnl/7rb/ppppppppp/9/9/9/PPPPPPPPP/7BR/LNSGKGSNL b - 1",
+        "coin": STANDARD_START.replace("/9/9/9/", "/9/4C4/9/"),
+    }
+    mates = {
+        "gravity": ("8k/9/8L/9/9/9/9/9/9 b G 1", "G*1b"),
+        "coin": ("8k/9/9/6B2/4C4/9/9/9/9 b G 1", "G*1b"),
+        "reversi": (MATE, "G*1b"),
+        "kiruke": (MATE, "G*1b"),  # The king cannot return to the empty 5a square.
+        "antikiruke": (MATE.replace("8k", "4G3k"), "G*1b"),
+        "donden": ("7lk/9/9/9/9/9/9/9/9 b G 1", "G*1c"),
+        "underwater": ("8k/9/8L/9/9/9/9/9/9 b G 1", "G*1b"),
+        "nuclear": (MATE, "G*1b"),
+        "atomic": ("7sk/9/9/9/9/9/9/9/9 b R 1", "R*1b"),
+        "epoxy": ("4G1BSk/9/6p2/7L1/9/9/9/9/9 b R 1", "2d2b+"),
+        "no-promotion": (MATE, "G*1b"),
+    }
+    for rule in SIDE_EFFECT_RULES:
+        engine.set_rule(rule)
+        assert engine.sfen("position startpos") == starts.get(rule, STANDARD_START), rule
+        before, move = mates[rule]
+        assert engine.mate(before) == [move], rule
+        position = f"position sfen {before} moves {move}"
+        assert engine.query(position, "moves", "mated") == ["", "1"], rule
+        assert "k" in engine.sfen(position).split()[0], rule
+        assert engine.mate(NO_MATE) == ["nomate"], rule
+
+    engine.set_rule("gravity")
+    replay("8k/9/9/9/5P1P1/9/9/9/K8 b P 1", "P*2f", "8k/9/9/9/7PP/8P/9/9/8K w - 2")
+    # Even a pawn dropped on another file is an illegal pawn-drop mate after it falls.
+    illegal("8k/9/8G/9/9/9/9/9/9 b P 1", "P*5b")
+    assert engine.query("position sfen 8k/8P/8G/9/9/9/9/9/9 w - 2", "mated") == ["1"]
+
+    engine.set_rule("coin")
+    before = "9/9/9/4CG3/4R4/9/9/9/k8 b - 1"
+    replay(before, "5e5b", "4C4/4R4/9/5G3/9/9/9/9/k8 w - 2")
+    illegal(before, "5e5a")  # The coin would leave the board.
+    illegal(before, "5e4e")  # The coin would land on the gold.
+    # The rook's apparent attack on the king would send the coin off the board.
+    replay("C7k/8R/9/9/9/9/4g4/9/9 w - 1", "5g4g", "1C6k/8R/9/9/9/9/5g3/9/9 b - 2")
+    invalid = before.replace("4CG3", "4CC3")
+    assert engine.query(f"position sfen {invalid}") == ["info string Invalid SFEN for RuleSet"]
+
+    engine.set_rule("reversi")
+    replay("k8/9/9/9/3Gss3/9/9/9/9 b S 1", "S*3e", "k8/9/9/9/3GSSS2/9/9/9/9 w - 2")
+    illegal("k8/9/9/9/3Gps3/9/4P4/9/9 b S 1", "S*3e")
+
+    engine.set_rule("kiruke")
+    before = "8k/9/2R6/9/2+p6/9/9/9/9 b - 1"
+    replay(before, "7c7e", "8k/9/2p6/9/2R6/9/9/9/9 w - 2")
+    illegal("8k/8G/9/9/9/9/9/9/9 b - 1", "1b1a")
+    checked = "8k/9/8R/9/9/9/9/9/g8 w - 1"
+    illegal(checked, "9i8i")
+    assert "1a2a" in engine.moves(checked)
+    engine.set_rule("antikiruke")
+    replay(before, "7c7e+", "8k/9/9/9/9/9/9/7+R1/9 w P 2")
+    replay("8k/8G/9/9/9/9/9/9/9 w - 1", "1a1b", "4k4/9/9/9/9/9/9/9/9 b g 2")
+
+    engine.set_rule("donden")
+    replay("k8/9/9/4s4/9/4G4/9/9/9 b - 1", "5f5e", "k8/9/9/4g4/4S4/9/9/9/9 w - 2")
+    illegal("k8/9/9/4p4/9/4G4/4P4/9/9 b - 1", "5f5e")
+    # The threatened swap with the king is enough to mate. Playing it would remove the king.
+    illegal("7lk/9/8G/9/9/9/9/9/9 b - 1", "1c1b")
+
+    engine.set_rule("underwater")
+    replay("8k/9/7SL/7G1/9/9/9/9/9 b - 1", "1c1b", "8k/8L/9/9/9/9/9/9/9 w - 2")
+    illegal("k8/9/7KG/9/9/9/9/9/9 b - 1", "1c1d")
+
+    engine.set_rule("nuclear")
+    replay("k8/9/9/4p4/1R7/4+p4/9/9/9 b - 1", "8e5e", "k8/9/9/4+p4/4R4/4p4/9/9/9 w - 2")
+    illegal("k8/9/9/4p4/1R7/4+p4/4p4/9/9 b - 1", "8e5e")
+
+    engine.set_rule("atomic")
+    replay("k8/9/9/3s1P3/4p4/3N1+b3/4R4/9/9 b - 1", "5g5e", "k8/9/9/5P3/9/9/9/9/9 w BSP 2")
+    illegal("k8/9/9/9/4p4/3K5/4R4/9/9 b - 1", "5g5e")
+    # The rook checks through the explosion of the silver on 2a.
+    assert engine.query("position sfen 7sk/9/9/9/9/9/9/9/9 b R 1 moves R*3a", "mated") == ["1"]
+    illegal("6Rsk/9/9/9/9/9/9/9/9 b - 1", "3a2a")
+
+    engine.set_rule("epoxy")
+    replay("k8/9/9/9/3pR4/3G5/9/9/9 b - 1", "5e5d", "k8/9/9/3pR4/3G5/9/9/9/9 w - 2")
+    illegal("k8/9/9/3s5/3pR4/3G5/9/9/9 b - 1", "5e5d")
+
+    engine.set_rule("no-promotion")
+    before = "k8/8P/9/9/9/9/9/9/9 b N 1"
+    replay(before, "1b1a", "k7P/9/9/9/9/9/9/9/9 w N 2")
+    illegal(before, "1b1a+")
+    illegal(before, "N*4a")
+    illegal("7lk/9/7S1/9/9/9/9/9/9 b P 1", "P*1b")
+    illegal("8k/8R/9/9/9/9/9/9/9 b - 1", "1b1a")
+    cycle = "position sfen 8k/9/9/9/9/9/9/9/K8 b - 1 moves"
+    assert engine.query(cycle + " 9i8i 1a2a 8i9i 2a1a" * 3, "moves", "mated") == ["", "0"]
+    engine.send(f"position sfen {MATE}", "go")
+    assert engine.read_until(lambda line: line.startswith("bestmove"))[0] == "bestmove G*1b"
+    three = "8k/9/9/7B1/7R1/9/9/9/9 b R 1"
+    engine.send(f"position sfen {three}", "go mate 5000 depth 1")
+    assert engine.read_until(lambda line: line.startswith("checkmate"))[0] == "checkmate timeout"
+    assert engine.mate(three) == ["2d3c", "1a1b", "R*1a"]
+    assert engine.query(f"position sfen {three} moves 2d3c 1a1b R*1a", "mated") == ["1"]
 
 
 def mini_3d_sfen(pieces, side="b", hands="-", ply=1):

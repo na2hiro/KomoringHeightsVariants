@@ -58,6 +58,9 @@ add_executable(
     # dummy engine
     ../duck.cpp
     ../mini3d.cpp
+    ../shogi_vs_chess.cpp
+    ../shogi_vs_go.cpp
+    ../side_effects.cpp
     ../variant_sfen.cpp
     ../dummy_engine.cpp
 )

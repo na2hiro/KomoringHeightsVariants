@@ -453,6 +453,9 @@ ifeq ($(YANEURAOU_EDITION),USER_ENGINE)
 	SOURCES += \
 		engine/user-engine/duck.cpp \
 		engine/user-engine/mini3d.cpp \
+		engine/user-engine/shogi_vs_chess.cpp \
+		engine/user-engine/shogi_vs_go.cpp \
+		engine/user-engine/side_effects.cpp \
 		engine/user-engine/variant_sfen.cpp \
     engine/user-engine/initial_estimation.cpp \
 		engine/user-engine/komoring_heights.cpp \

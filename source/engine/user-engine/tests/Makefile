@@ -60,7 +60,8 @@ SOURCES  = \
     ../../../testcmd/normal_test_cmd.cpp                                        \
     ../../../testcmd/benchmark.cpp
 
-SOURCES += ../duck.cpp ../mini3d.cpp ../variant_sfen.cpp ../dummy_engine.cpp
+SOURCES += ../duck.cpp ../mini3d.cpp ../shogi_vs_chess.cpp ../shogi_vs_go.cpp \
+           ../side_effects.cpp ../variant_sfen.cpp ../dummy_engine.cpp
 SOURCES += $(wildcard *_test.cpp) test_main.cpp
 
 CPPFLAGS += -DTARGET_CPU=\"$(TARGET_CPU)\"
